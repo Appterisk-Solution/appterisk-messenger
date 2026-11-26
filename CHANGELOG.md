@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6 - Updated application logo
+
+- Replaced desktop, tray, installer, Store and macOS icon assets with the supplied blue speech-bubble and orange-star artwork.
+- Updated sidebar, About, lock/loading screens, diagnostics branding and favicon.
+
 ## 0.5.5 - Windows messaging links
 
 - Added common WhatsApp and Telegram chat-link handling with an explicit account chooser and in-app paste entry.

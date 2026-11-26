@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import appLogo from './assets/app-logo.png';
 import { nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { boundsFor, command, messageFor } from './services/probe';
 import { isTauri } from '@tauri-apps/api/core';
@@ -80,7 +81,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div class="shell" :inert="help || undefined">
-    <aside class="rail" aria-label="Appterisk"><span class="brand">✳</span><span>LAB</span><span class="bottom">01</span></aside>
+    <aside class="rail" aria-label="Appterisk"><img class="brand" :src="appLogo" alt="Appterisk" width="36" height="36" /><span>LAB</span><span class="bottom">01</span></aside>
     <main>
       <header><div><p class="eyebrow">APPTERISK MESSENGER</p><h1>Three profiles. One window.</h1><p class="subtitle">Compatibility lab · Windows / WebView2</p></div><button :disabled="busy" @click="perform(() => command('restart_mode',{diagnostic:false}))">Return to account manager</button></header>
       <section class="intro"><div><h2>Start with isolation.</h2><p>Each panel uses a separate persistent browser profile. Test local storage first, then link three different numbers in the official WhatsApp interface.</p></div><div class="actions"><button :disabled="busy" @click="open(true)">Test local isolation</button><button class="primary" :disabled="busy" @click="open(false)">Open WhatsApp Web ↗</button></div></section>
