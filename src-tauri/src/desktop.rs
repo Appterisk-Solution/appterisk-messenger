@@ -107,6 +107,13 @@ pub fn setup(app: &tauri::AppHandle) -> Result<()> {
         crate::tray::setup(app)?;
         #[cfg(windows)]
         crate::windows_desktop::register(app)?;
+        #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+        {
+            use tauri_plugin_deep_link::DeepLinkExt;
+            if let Err(e) = app.deep_link().register_all() {
+                eprintln!("Failed to register deep links: {}", e);
+            }
+        }
         if config.start_minimized
             && let Some(window) = app.get_window("main")
         {

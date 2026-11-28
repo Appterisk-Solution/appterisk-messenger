@@ -51,6 +51,7 @@ pub fn run() {
             desktop::second_instance(app, args)
         }));
     }
+    builder = builder.plugin(tauri_plugin_deep_link::init());
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(probe::ProbeState::default())
