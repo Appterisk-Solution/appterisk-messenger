@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.7 - Microsoft Store certification corrections
+
+- Removed the denied unvirtualizedResources capability and all AppData virtualization exclusions.
+- Store accounts now use the current package's Windows-managed LocalState folder with stable independent profiles. Standalone profiles are untouched and are not imported.
+- Added a public HTML privacy-policy page and clarified Store data retention and support information.
+- Packaged installation, real sign-in persistence and Microsoft certification remain separate acceptance steps.
+
 ## 0.5.6 - Updated application logo
 
 - Replaced desktop, tray, installer, Store and macOS icon assets with the supplied blue speech-bubble and orange-star artwork.

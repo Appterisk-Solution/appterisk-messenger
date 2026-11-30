@@ -17,10 +17,9 @@ try {
   try{[xml]$xml=$reader.ReadToEnd()}finally{$reader.Dispose()}
   if($xml.Package.Identity.Name -ne 'AppteriskSolutionMSDNBHD.AppteriskMessenger' -or $xml.Package.Identity.Publisher -ne 'CN=836DCC0B-274C-4946-AD67-90F4ED2B574D' -or $xml.Package.Identity.Version -ne $version -or $xml.Package.Identity.ProcessorArchitecture -ne 'x64'){throw 'Package manifest identity mismatch'}
   if($xml.Package.Applications.Application.Executable -ne 'appterisk-messenger.exe'){throw 'Unexpected application entry point'}
-  $namespace=New-Object Xml.XmlNamespaceManager($xml.NameTable)
-  $namespace.AddNamespace('v','http://schemas.microsoft.com/appx/manifest/virtualization/windows10')
-  $exclude=$xml.SelectSingleNode('//v:ExcludedDirectory',$namespace)
-  if(!$exclude -or $exclude.InnerText -cne '$(KnownFolder:LocalAppData)\com.appterisk.messenger'){throw 'Profile virtualization exclusion is missing or too broad'}
+  $capabilities=@($xml.Package.Capabilities.ChildNodes | ForEach-Object {$_.GetAttribute('Name')})
+  if($capabilities.Count -ne 1 -or $capabilities[0] -cne 'runFullTrust'){throw 'Unexpected restricted capability'}
+  if($xml.OuterXml -match 'unvirtualizedResources|FileSystemWriteVirtualization|ExcludedDirectory|RegistryWriteVirtualization'){throw 'Rejected virtualization override remains in package'}
   $hash=[Security.Cryptography.SHA256]::Create()
   $stream=$zip.GetEntry('appterisk-messenger.exe').Open()
   try{$payload=([BitConverter]::ToString($hash.ComputeHash($stream))).Replace('-','').ToLowerInvariant()}finally{$stream.Dispose();$hash.Dispose()}

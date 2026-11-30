@@ -134,7 +134,7 @@ onUnmounted(()=>{disposed=true;observer?.disconnect();clearTimeout(timer);stops.
             <p class="empty-copy">{{ store.data?.accounts.length?t('Select an account in the sidebar to open its service.'):t('Keep your accounts together. Each account has its own private session.') }}</p>
             <button class="primary-button" :disabled="store.busy || shuttingDown || !store.ready" @click="openModal('add')"><span>+</span> {{ t("Add account") }}</button>
             <button v-if="store.data?.legacy.length" class="text-button" :disabled="store.busy" @click="openModal('add')">{{ store.data.legacy.length }} {{ t("existing profiles available to adopt →") }}</button>
-            <div class="privacy-note"><span>▣</span> {{ t("Local profiles · Official websites · No message database") }}</div>
+            <p v-if="store.data?.store_distribution" class="field-help">The Store edition uses separate Windows-managed profiles. Link accounts here when moving from standalone; existing standalone profiles remain unchanged. Windows Reset or uninstall may remove Store data.</p><div class="privacy-note"><span>▣</span> {{ t("Local profiles · Official websites · No message database") }}</div>
           </div>
         </div>
         <footer class="statusbar"><button v-if="updateAvailable" class="text-button" @click="tab='updates';openModal('settings')">{{t('Update available')}}</button><span>{{ shuttingDown?t('Closing browser profiles safely…'):store.busy?t('Applying changes…'):'APPTERISK' }}</span><span>{{ t("Independent & unofficial") }} <span class="statusbar-dot">·</span> v{{ store.data?.version??'0.3.0' }}</span></footer>

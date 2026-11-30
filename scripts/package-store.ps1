@@ -27,16 +27,14 @@ $manifest=@"
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
- xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
- IgnorableNamespaces="uap uap10 virtualization rescap">
+ IgnorableNamespaces="uap uap10 rescap">
  <Identity Name="$($identity.name)" Publisher="$($identity.publisher)" Version="$version" ProcessorArchitecture="x64" />
  <Properties>
   <DisplayName>Appterisk Messenger</DisplayName>
   <PublisherDisplayName>$($identity.publisherDisplayName)</PublisherDisplayName>
   <Description>Independent messaging accounts in one desktop application.</Description>
   <Logo>Assets\StoreLogo.png</Logo>
-  <virtualization:FileSystemWriteVirtualization><virtualization:ExcludedDirectories><virtualization:ExcludedDirectory>`$(KnownFolder:LocalAppData)\com.appterisk.messenger</virtualization:ExcludedDirectory></virtualization:ExcludedDirectories></virtualization:FileSystemWriteVirtualization>
  </Properties>
  <Resources><Resource Language="en-US"/><Resource Language="zh-CN"/><Resource Language="zh-TW"/></Resources>
  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/></Dependencies>
@@ -46,7 +44,7 @@ $manifest=@"
    <Extensions><uap:Extension Category="windows.protocol"><uap:Protocol Name="appterisk"><uap:DisplayName>Appterisk Messenger</uap:DisplayName></uap:Protocol></uap:Extension><uap:Extension Category="windows.protocol"><uap:Protocol Name="tg"><uap:DisplayName>Appterisk Messenger</uap:DisplayName></uap:Protocol></uap:Extension><uap:Extension Category="windows.protocol"><uap:Protocol Name="whatsapp"><uap:DisplayName>Appterisk Messenger</uap:DisplayName></uap:Protocol></uap:Extension></Extensions>
   </Application>
  </Applications>
- <Capabilities><rescap:Capability Name="runFullTrust"/><rescap:Capability Name="unvirtualizedResources"/></Capabilities>
+ <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
 </Package>
 "@
 [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'),$manifest,(New-Object Text.UTF8Encoding($false)))
