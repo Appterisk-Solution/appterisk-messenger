@@ -82,6 +82,17 @@ their own purchases. No unofficial messaging APIs or application backend are use
 
 ## Acceptance limits
 
+Verified on Windows on 30 November 2026: TypeScript, ESLint, 24 frontend tests,
+30 Store-feature Rust tests, rustfmt, Store-feature Clippy with warnings denied,
+production Store build, MakeAppx validation and package content checks passed.
+Debug Store-feature fixtures passed five-account manager checks (seed, three
+restarts, removal) and three-profile storage isolation over three restarts.
+The manager fixture now waits for provider startup documents to settle before
+its strict switch-without-reload assertions; earlier attempts failed when a
+WhatsApp startup document was replaced. Shipping behavior was not changed by
+that debug-only timing correction. GitHub Pages privacy URL returned HTTP 200
+without authentication. These checks do not establish installed Store acceptance.
+
 TypeScript, lint, Rust tests/Clippy and synthetic native tests must be recorded from
 actual runs. Unpackaged synthetic fixtures do not prove packaged API/storage behavior.
 The newly isolated Store root needs installed verification through a supported trusted

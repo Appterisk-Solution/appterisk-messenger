@@ -230,6 +230,36 @@ async fn execute(app: &tauri::AppHandle, stage: &str) -> Result<Value> {
         )?;
         remote_results.push(remote_denial(&view, platform.origin)?);
     }
+    // Provider service workers can replace a cached startup document after its
+    // load event. Establish a quiet baseline before measuring switches; a
+    // replacement during the actual switch assertions must still fail.
+    let started = Instant::now();
+    let mut quiet = Instant::now();
+    loop {
+        for account in &accounts {
+            let view = app
+                .get_webview(&accounts::label(&account.id))
+                .ok_or("Missing baseline view")?;
+            if evaluate(
+                &view,
+                "document.readyState === 'complete' && window.__appteriskManagerFixture === 'synthetic-no-reload-marker'",
+            )? != true
+            {
+                quiet = Instant::now();
+                evaluate(
+                    &view,
+                    "window.__appteriskManagerFixture = 'synthetic-no-reload-marker';true",
+                )?;
+            }
+        }
+        if quiet.elapsed() >= Duration::from_secs(3) {
+            break;
+        }
+        if started.elapsed() >= Duration::from_secs(45) {
+            return Err("Provider startup did not settle; switch test is inconclusive".into());
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
     for account in &accounts {
         accounts::switch(app, &mut r, &account.id, resized).await?;
         for other in &accounts {
@@ -244,7 +274,10 @@ async fn execute(app: &tauri::AppHandle, stage: &str) -> Result<Value> {
                 "window.__appteriskManagerFixture === 'synthetic-no-reload-marker'",
             )? != true
             {
-                return Err("Switch recreated/reloaded a document".into());
+                return Err(format!(
+                    "Switch recreated/reloaded a {} document (selected platform: {})",
+                    other.platform, account.platform
+                ));
             }
         }
     }
