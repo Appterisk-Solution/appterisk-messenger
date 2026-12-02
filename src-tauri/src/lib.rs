@@ -86,7 +86,7 @@ pub fn run() {
                 && std::env::args().any(|a| a == "--ui-diagnostic")
                 && let Some(w) = _app.get_window("main")
             {
-                w.set_title("Appterisk 0.3.0 — UI review")?;
+                w.set_title("Appterisk Messenger")?;
             }
             #[cfg(all(debug_assertions, target_os = "windows"))]
             diagnostics::start(_app.handle())?;

@@ -1,0 +1,21 @@
+{
+  "captured_on": "2026-12-02",
+  "version": "0.5.7",
+  "dimensions": "2560x1392",
+  "method": "Unaltered native-window captures of the Store-feature debug build using isolated disposable profiles. Converted from capture encoding to PNG without changing pixels or compositing UI.",
+  "scope": "Provider setup screens and account management only. No real login, private conversations, QR codes or credentials are shown. This does not establish installed MSIX acceptance.",
+  "screenshots": [
+    {
+      "file": "01-whatsapp-account.png",
+      "caption": "Appterisk Messenger account sidebar with the official WhatsApp Web sign-in page. Each account requires its provider login."
+    },
+    {
+      "file": "02-telegram-sign-in.png",
+      "caption": "Switch to a separate Telegram profile and sign in on the official Telegram website. Telegram integration is experimental."
+    },
+    {
+      "file": "03-account-actions.png",
+      "caption": "Manage an individual account: rename and customize, reload, reorder, or remove it from the sidebar."
+    }
+  ]
+}
