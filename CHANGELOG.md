@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.11 - experimental macOS web calling support
+
+- Add camera usage/entitlement alongside microphone support; both retain native website and macOS consent.
+- Keep same-origin service pop-ups inside managed windows sharing the opener account’s verified native store. Deny foreign navigation, nested pop-ups and privileged IPC.
+- Stop microphone/camera capture and close service windows on app lock, account removal and shutdown.
+- Calling still depends on the official provider’s account rollout and WKWebView compatibility; real WhatsApp calls require owner verification.
+
+## 0.5.10 - macOS microphone access
+
+- Add the macOS microphone usage description and hardened-runtime audio-input entitlement.
+- Replace blanket microphone denial with native WebKit consent for an unlocked account on its official service origin; retain camera/other permission denial.
+- Stop native microphone capture when the app locks. Existing per-account microphone denials remain honored.
+- App-managed Mac media permission controls and voice/video calling acceptance remain unavailable/pending. Windows permission handling is unchanged.
+
 ## 0.5.9 - macOS unread-activity notifications
 
 - Add native macOS notification permission status, an explicit permission request and a labeled test notification in Settings.

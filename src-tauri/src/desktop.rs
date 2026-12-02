@@ -341,6 +341,10 @@ pub async fn lock_now(app: &tauri::AppHandle) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     crate::macos_notifications::clear(app);
+    #[cfg(target_os = "macos")]
+    crate::macos_media::stop_all(app);
+    #[cfg(target_os = "macos")]
+    crate::macos_call_windows::close_all(app);
     // Hide every native child, including an optional diagnostic panel.
     for (label, view) in app.webviews() {
         if label != "main" {

@@ -9,10 +9,14 @@ mod desktop_policy;
 #[cfg(all(debug_assertions, target_os = "windows"))]
 mod diagnostics;
 mod health;
+#[cfg(target_os = "macos")]
+mod macos_call_windows;
 #[cfg(all(debug_assertions, target_os = "macos"))]
 mod macos_diagnostics;
 #[cfg(target_os = "macos")]
 mod macos_downloads;
+#[cfg(target_os = "macos")]
+mod macos_media;
 #[cfg(target_os = "macos")]
 mod macos_notifications;
 #[cfg(target_os = "macos")]

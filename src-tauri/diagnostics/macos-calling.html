@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Local calling checks</title></head><body>
+<h1>Local calling checks</h1><p>Only generated test media is used for the local peer connection. The separate device check reads live-track metadata, then stops both devices. No personal audio/video is recorded, displayed, saved or sent.</p>
+<button id="core">Check local connection and service window</button><button id="devices" disabled>Check microphone and camera</button><p id="status">Ready</p><video id="remote" autoplay muted playsinline width="160" height="120"></video>
+<script>
+const status=document.getElementById('status');
+if(new URLSearchParams(location.search).has('popup')){
+ document.getElementById('core').hidden=true;document.getElementById('devices').hidden=true;
+ (async()=>{
+  let denied=true;try{if(window.__TAURI_INTERNALS__){await window.__TAURI_INTERNALS__.invoke('account_snapshot');denied=false;}}catch{/* Remote IPC must be rejected. */}
+  opener.postMessage({type:'call-popup',cookie:document.cookie.includes('call_fixture=synthetic'),storage:localStorage.getItem('call_fixture')==='synthetic',ipcDenied:denied},location.origin);
+ })();
+}else{
+ const wait=async(test)=>{const start=performance.now();while(!await test()){if(performance.now()-start>20000)throw new Error('Timeout');await new Promise(r=>setTimeout(r,100));}};
+ document.getElementById('core').onclick=async()=>{
+  document.getElementById('core').disabled=true;let a,b,context,canvasStream,audioStream,timer;
+  try{
+   localStorage.setItem('call_fixture','synthetic');document.cookie='call_fixture=synthetic; path=/; SameSite=Lax';
+   let popupFlags=null;let popup;
+   const listener=e=>{if(e.origin===location.origin&&e.source===popup&&e.data?.type==='call-popup')popupFlags=e.data;};window.addEventListener('message',listener);
+   context=new AudioContext();const resumed=context.resume();
+   popup=window.open('/?popup=1','call-fixture-'+Date.now());if(!popup)throw new Error('PopupBlocked');
+   await resumed;await wait(()=>popupFlags!==null);window.removeEventListener('message',listener);
+   const canvas=document.createElement('canvas');canvas.width=160;canvas.height=120;const paint=canvas.getContext('2d');let n=0;
+   timer=setInterval(()=>{paint.fillStyle=n++%2?'#126e68':'#e4a021';paint.fillRect(0,0,160,120);},100);
+   canvasStream=canvas.captureStream(10);const destination=context.createMediaStreamDestination();const oscillator=context.createOscillator();oscillator.connect(destination);oscillator.start();audioStream=destination.stream;
+   a=new RTCPeerConnection({iceServers:[]});b=new RTCPeerConnection({iceServers:[]});
+   a.onicecandidate=e=>{if(e.candidate)b.addIceCandidate(e.candidate).catch(()=>{});};b.onicecandidate=e=>{if(e.candidate)a.addIceCandidate(e.candidate).catch(()=>{});};
+   const remote=new MediaStream();b.ontrack=e=>{remote.addTrack(e.track);document.getElementById('remote').srcObject=remote;};
+   for(const track of [...audioStream.getTracks(),...canvasStream.getTracks()])a.addTrack(track);
+   await a.setLocalDescription(await a.createOffer());await b.setRemoteDescription(a.localDescription);await b.setLocalDescription(await b.createAnswer());await a.setRemoteDescription(b.localDescription);
+   let audio=false,video=false;
+   await wait(async()=>{for(const stat of (await b.getStats()).values()){if(stat.type==='inbound-rtp'){if((stat.kind||stat.mediaType)==='audio'&&stat.packetsReceived>0)audio=true;if((stat.kind||stat.mediaType)==='video'&&stat.framesDecoded>0)video=true;}}return a.connectionState==='connected'&&b.connectionState==='connected'&&audio&&video;});
+   document.title='CALL_CORE:'+JSON.stringify({connected:true,audioReceived:audio,videoDecoded:video,popupCookie:popupFlags.cookie,popupStorage:popupFlags.storage,popupIpcDenied:popupFlags.ipcDenied});
+   status.textContent='Local audio/video connection passed. Checking native window isolation and lock cleanup…';
+  }catch(error){status.textContent='Local connection check failed.';document.title='CALL_ERROR:'+(['PopupBlocked','Timeout'].includes(error.message)?error.message:'ConnectionError');}
+  finally{clearInterval(timer);a?.close();b?.close();audioStream?.getTracks().forEach(t=>t.stop());canvasStream?.getTracks().forEach(t=>t.stop());context?.close();document.getElementById('remote').srcObject=null;}
+ };
+ window.callCoreComplete=()=>{status.textContent='PASS: connection, isolated service window and lock cleanup. You can now check microphone and camera.';document.getElementById('devices').disabled=false;};
+ document.getElementById('devices').onclick=async()=>{
+  document.getElementById('devices').disabled=true;
+  try{
+   const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true});const tracks=stream.getTracks();
+   document.title='CALL_DEVICES:'+JSON.stringify({audio:tracks.some(t=>t.kind==='audio'&&t.readyState==='live'),video:tracks.some(t=>t.kind==='video'&&t.readyState==='live')});
+   const poll=setInterval(()=>{if(tracks.every(t=>t.readyState==='ended')){clearInterval(poll);status.textContent='PASS: camera and microphone started and stopped by native host.';document.title='CALL_DEVICES_STOPPED';}},50);
+   setTimeout(()=>{tracks.forEach(t=>t.stop());clearInterval(poll);},15000);
+  }catch(error){const kind=['NotAllowedError','NotFoundError','NotReadableError','SecurityError'].includes(error?.name)?error.name:'MediaError';status.textContent='Device check failed: '+kind;document.title='CALL_ERROR:'+kind;}
+ };
+}
+</script></body></html>

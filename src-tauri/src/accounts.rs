@@ -415,6 +415,8 @@ pub async fn initialize(
         let title_app = app.clone();
         let title_id = id.to_string();
         let external_app = app.clone();
+        #[cfg(target_os = "macos")]
+        let popup_id = id.to_owned();
         let link_app = app.clone();
         let entry_url = if platform.id == "telegram" {
             crate::telegram_client::entry_url(&canonical)?
@@ -444,7 +446,13 @@ pub async fn initialize(
         let builder=WebviewBuilder::new(&name,WebviewUrl::External(entry_url.parse().map_err(|_|"Invalid provider URL.")?))
             .incognito(false).devtools(false).disable_drag_drop_handler()
             .on_navigation(move |url| {if platform.navigation(url){true}else{crate::deep_links::incoming(&link_app,url.as_str());false}})
-            .on_new_window(move|url,_|{if !crate::deep_links::incoming(&external_app,url.as_str())&&external_url(&url)&&!crate::desktop::locked(&external_app){let _=open::that_detached(url.as_str());}NewWindowResponse::Deny})
+            .on_new_window(move|url,features|{
+                #[cfg(target_os = "macos")]
+                if let Some(response)=crate::macos_call_windows::handle(&external_app,&popup_id,&url,features){return response;}
+                #[cfg(not(target_os = "macos"))]
+                let _=features;
+                if !crate::deep_links::incoming(&external_app,url.as_str())&&external_url(&url)&&!crate::desktop::locked(&external_app){let _=open::that_detached(url.as_str());}NewWindowResponse::Deny
+            })
             .on_document_title_changed(move|_,title|crate::desktop::title(&title_app,&title_id,&title))
             .on_page_load(move|view,payload|{if platform.navigation(payload.url()){
                 #[cfg(target_os = "macos")]
@@ -471,8 +479,10 @@ pub async fn initialize(
         };
         #[cfg(target_os = "macos")]
         let builder = crate::macos_profiles::configure(builder, id)?
-            // Native media permissions still need a separate Mac adapter.
-            .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+            .on_permission_request({
+                let id = id.to_owned();
+                move |view, kind| crate::macos_media::request(view, &id, kind)
+            })
             .on_download(crate::macos_downloads::handler(
                 id.to_owned(),
                 platform.origin.to_owned(),
@@ -665,6 +675,8 @@ pub(crate) fn remove_account(
         return Err("Removal requires confirmation.".into());
     }
     r.db.account(id)?;
+    #[cfg(target_os = "macos")]
+    crate::macos_call_windows::close_account(app, id);
     if let Some(v) = app.get_webview(&label(id)) {
         #[cfg(windows)]
         crate::windows_profiles::close_controller(&v)?;
@@ -699,6 +711,8 @@ pub async fn close_for_shutdown(
 }
 #[cfg(not(windows))]
 pub async fn close_for_shutdown(app: &tauri::AppHandle) -> Result<Vec<()>> {
+    #[cfg(target_os = "macos")]
+    crate::macos_call_windows::close_all(app);
     let state = app.state::<AccountState>();
     let mut r = state.0.lock().await;
     for a in r.db.accounts()? {

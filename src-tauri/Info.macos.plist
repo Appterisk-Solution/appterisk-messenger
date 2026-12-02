@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Appterisk Messenger uses your camera when you choose video calling in a messaging account.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Appterisk Messenger uses your microphone when you choose to record audio in a messaging account.</string>
+</dict>
+</plist>

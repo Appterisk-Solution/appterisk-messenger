@@ -48,6 +48,14 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         notification_fixture(app, run)?;
         return Ok(());
     }
+    if args.iter().any(|a| a == "--macos-microphone-check") {
+        microphone_fixture(app, run)?;
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--macos-calling-check") {
+        calling_fixture(app, run)?;
+        return Ok(());
+    }
     // Same loopback origin in every store and every process restart.
     let server = std::net::TcpListener::bind("127.0.0.1:18765")?;
     let expected_identity = Arc::new(Mutex::new(String::new()));
@@ -485,6 +493,139 @@ fn notification_fixture(
             );
         }
         crate::probe::request_shutdown(&app, if result.is_ok() { 0 } else { 1 });
+    });
+    Ok(())
+}
+
+fn microphone_fixture(
+    app: &tauri::AppHandle,
+    run: uuid::Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let server = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let origin = format!("http://{}", server.local_addr()?);
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buffer = [0; 2048];
+            let _ = stream.read(&mut buffer);
+            let body = include_str!("../diagnostics/macos-microphone.html");
+            let _=stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes());
+        }
+    });
+    let root = crate::profile_paths::app_data_root(app)?
+        .join("diagnostic-runs")
+        .join(run.to_string());
+    std::fs::create_dir_all(&root)?;
+    app.get_window("main")
+        .unwrap()
+        .set_title("Appterisk microphone check — local metadata only")?;
+    let expected = origin.clone();
+    let a = app.clone();
+    let seen_live = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let live = seen_live.clone();
+    let builder=WebviewBuilder::new("microphone-fixture",WebviewUrl::External(format!("{origin}/").parse()?))
+        .on_permission_request(move|view,kind|crate::macos_media::fixture_request(kind,view.url().is_ok_and(|u|u.origin().ascii_serialization()==expected),false))
+        .on_navigation(move|url|url.origin().ascii_serialization()==origin)
+        .on_document_title_changed(move|view,title|{
+            if let Some(encoded)=title.strip_prefix("MIC_LIVE:") {
+                let result=serde_json::from_str::<Value>(encoded).unwrap_or(Value::Null);
+                if result["live"]==true&&result["audioOnly"]==true {
+                    live.store(true,std::sync::atomic::Ordering::SeqCst);let _=crate::macos_media::stop(&view);
+                }
+            }
+            let error=title.strip_prefix("MIC_ERROR:").filter(|name|["NotAllowedError","NotFoundError","NotReadableError","SecurityError","MediaError"].contains(name));
+            if title=="MIC_STOPPED"||error.is_some(){
+                let pass=title=="MIC_STOPPED"&&live.load(std::sync::atomic::Ordering::SeqCst);
+                let _=std::fs::write(root.join("microphone.json"),json!({"pass":pass,"liveAudioOnly":live.load(std::sync::atomic::Ordering::SeqCst),"stoppedByNativeHost":title=="MIC_STOPPED","errorKind":error,"audioRecorded":false,"audioSaved":false,"audioTransmitted":false}).to_string());
+                let a=a.clone();tauri::async_runtime::spawn(async move{tokio::time::sleep(Duration::from_secs(2)).await;crate::probe::request_shutdown(&a,if pass{0}else{1});});
+            }
+        });
+    let builder = crate::macos_profiles::configure(builder, &run.to_string())?;
+    app.get_window("main").unwrap().add_child(
+        builder,
+        tauri::LogicalPosition::new(180.0, 180.0),
+        tauri::LogicalSize::new(800.0, 500.0),
+    )?;
+    Ok(())
+}
+
+fn calling_fixture(
+    app: &tauri::AppHandle,
+    run: uuid::Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let server = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let origin = format!("http://{}", server.local_addr()?);
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buffer = [0; 2048];
+            let _ = stream.read(&mut buffer);
+            let body = include_str!("../diagnostics/macos-calling.html");
+            let _=stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes());
+        }
+    });
+    let root = crate::profile_paths::app_data_root(app)?
+        .join("diagnostic-runs")
+        .join(run.to_string());
+    std::fs::create_dir_all(&root)?;
+    app.get_window("main")
+        .unwrap()
+        .set_title("Appterisk local calling check — synthetic media")?;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result:Result<(),String>=async{
+            let id={let state=app.state::<crate::accounts::AccountState>();let mut r=state.0.lock().await;let account=r.db.add("Synthetic calling account",None)?;crate::desktop::sync(&app,&r)?;account.id};
+            let popup_id=id.clone();let popup_origin=origin.clone();let popup_app=app.clone();let permission_origin=origin.clone();let title_id=id.clone();let title_app=app.clone();let report=root.clone();
+            let core_pass=Arc::new(std::sync::atomic::AtomicBool::new(false));let core=core_pass.clone();let devices=Arc::new(std::sync::atomic::AtomicBool::new(false));let device_live=devices.clone();
+            let builder=WebviewBuilder::new("calling-fixture",WebviewUrl::External(format!("{origin}/").parse().unwrap()))
+                .on_new_window(move|url,features|crate::macos_call_windows::fixture(&popup_app,&popup_id,&url,&popup_origin,features))
+                .on_permission_request(move|view,kind|crate::macos_media::fixture_request(kind,view.url().is_ok_and(|u|u.origin().ascii_serialization()==permission_origin),false))
+                .on_document_title_changed(move|view,title|{
+                    if let Some(raw)=title.strip_prefix("CALL_CORE:"){
+                        let flags=serde_json::from_str::<Value>(raw).unwrap_or(Value::Null);let app=title_app.clone();let id=title_id.clone();let report=report.clone();let core=core.clone();let view=view.clone();
+                        tauri::async_runtime::spawn(async move{
+                            let result:Result<(),String>=async{
+                                if !["connected","audioReceived","videoDecoded","popupCookie","popupStorage","popupIpcDenied"].iter().all(|key|flags[*key]==true){return Err("Local calling flags failed".into());}
+                                let popup=app.get_webview(&crate::macos_call_windows::label(&id)).ok_or("Missing managed service window")?;
+                                crate::macos_profiles::verify(&popup,&id).await?;
+                                if crate::desktop::desktop_snapshot(app.clone(),popup.clone()).await.is_ok(){return Err("Service window obtained privileged IPC".into());}
+                                popup.eval("location.href='http://127.0.0.1:1/forbidden'").map_err(|_|"Cannot test navigation restriction")?;
+                                tokio::time::sleep(Duration::from_millis(250)).await;
+                                if popup.url().map_err(|_|"Missing popup URL")?.port()==Some(1){return Err("Foreign popup navigation was allowed".into());}
+                                app.state::<crate::desktop::DesktopState>().0.lock().unwrap().lock.locked=true;
+                                crate::macos_call_windows::close_all(&app);
+                                let start=std::time::Instant::now();while app.get_webview_window(&crate::macos_call_windows::label(&id)).is_some(){if start.elapsed()>Duration::from_secs(5){return Err("Lock did not close service window".into());}tokio::time::sleep(Duration::from_millis(50)).await;}
+                                app.state::<crate::desktop::DesktopState>().0.lock().unwrap().lock.locked=false;
+                                core.store(true,std::sync::atomic::Ordering::SeqCst);
+                                std::fs::write(report.join("calling-core.json"),json!({"pass":true,"localAudioVideoConnected":true,"audioReceived":true,"videoDecoded":true,"popupSharesNamedStore":true,"popupCookieAndStorage":true,"remoteIPCRejected":true,"foreignNavigationBlocked":true,"popupClosedOnLock":true,"externalCalls":false}).to_string()).map_err(|_|"Cannot save call-check evidence")?;
+                                view.eval("window.callCoreComplete()").map_err(|_|"Cannot finish local check")?;Ok(())
+                            }.await;
+                            if let Err(error)=result{let _=std::fs::write(report.join("calling-core.json"),json!({"pass":false,"error":error}).to_string());crate::probe::request_shutdown(&app,1);}
+                        });
+                    }
+                    if let Some(raw)=title.strip_prefix("CALL_DEVICES:"){
+                        let flags=serde_json::from_str::<Value>(raw).unwrap_or(Value::Null);
+                        if flags["audio"]==true&&flags["video"]==true{device_live.store(true,std::sync::atomic::Ordering::SeqCst);let _=crate::macos_media::stop(&view);}
+                    }
+                    if title=="CALL_DEVICES_STOPPED"{
+                        let pass=core.load(std::sync::atomic::Ordering::SeqCst)&&device_live.load(std::sync::atomic::Ordering::SeqCst);
+                        let _=std::fs::write(report.join("calling-devices.json"),json!({"pass":pass,"microphoneLive":true,"cameraLive":true,"stoppedByNativeHost":true,"personalMediaRecorded":false,"personalMediaDisplayed":false,"personalMediaTransmitted":false}).to_string());
+                        let app=title_app.clone();tauri::async_runtime::spawn(async move{tokio::time::sleep(Duration::from_secs(2)).await;crate::probe::request_shutdown(&app,if pass{0}else{1});});
+                    }
+                    if let Some(error)=title.strip_prefix("CALL_ERROR:").filter(|e|["PopupBlocked","Timeout","ConnectionError","NotAllowedError","NotFoundError","NotReadableError","SecurityError","MediaError"].contains(e)){
+                        let _=std::fs::write(report.join("calling-error.json"),json!({"pass":false,"errorKind":error}).to_string());let app=title_app.clone();crate::probe::request_shutdown(&app,1);
+                    }
+                });
+            let builder=crate::macos_profiles::configure(builder,&id)?;
+            app.get_window("main").unwrap().add_child(builder,tauri::LogicalPosition::new(180.0,180.0),tauri::LogicalSize::new(900.0,550.0)).map_err(|_|"Cannot create calling fixture")?;Ok(())
+        }.await;
+        if let Err(error) = result {
+            let _ = std::fs::write(
+                root.join("calling-error.json"),
+                json!({"pass":false,"error":error}).to_string(),
+            );
+            crate::probe::request_shutdown(&app, 1);
+        }
     });
     Ok(())
 }

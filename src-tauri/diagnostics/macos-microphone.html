@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Local microphone check</title></head>
+<body><h1>Local microphone check</h1><p>This checks live audio-track metadata, then stops the microphone. Audio is never recorded, saved or transmitted.</p><button id="start">Start microphone check</button><p id="status">Ready</p>
+<script>
+const status=document.getElementById('status');
+document.getElementById('start').onclick=async()=>{
+ document.getElementById('start').disabled=true;
+ try {
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+  const tracks=stream.getTracks();
+  status.textContent='Microphone started; stopping now…';
+  document.title='MIC_LIVE:'+JSON.stringify({live:stream.active,audioOnly:tracks.length>0&&tracks.every(t=>t.kind==='audio'&&t.readyState==='live')});
+  const poll=setInterval(()=>{
+   if(tracks.every(t=>t.readyState==='ended')){
+    clearInterval(poll);status.textContent='PASS: microphone started and stopped. No audio was recorded.';document.title='MIC_STOPPED';
+   }
+  },50);
+  setTimeout(()=>{tracks.forEach(t=>t.stop());clearInterval(poll);},15000);
+ }catch(error){
+  const kind=['NotAllowedError','NotFoundError','NotReadableError','SecurityError'].includes(error?.name)?error.name:'MediaError';
+  status.textContent='Microphone check failed: '+kind;document.title='MIC_ERROR:'+kind;
+ }
+};
+</script></body></html>
