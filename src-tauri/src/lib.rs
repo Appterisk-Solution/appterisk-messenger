@@ -12,6 +12,10 @@ mod health;
 #[cfg(all(debug_assertions, target_os = "macos"))]
 mod macos_diagnostics;
 #[cfg(target_os = "macos")]
+mod macos_downloads;
+#[cfg(target_os = "macos")]
+mod macos_notifications;
+#[cfg(target_os = "macos")]
 mod macos_profiles;
 #[cfg(all(debug_assertions, target_os = "windows"))]
 mod manager_diagnostics;
@@ -75,6 +79,8 @@ pub fn run() {
             }
             _app.manage(accounts::AccountState::open(root).map_err(std::io::Error::other)?);
             desktop::setup(_app.handle()).map_err(std::io::Error::other)?;
+            #[cfg(target_os = "macos")]
+            macos_notifications::setup(_app.handle());
             updater::setup(_app.handle()).map_err(std::io::Error::other)?;
             #[cfg(target_os = "macos")]
             if std::env::args().any(|arg| arg == "--macos-compatibility-log") {
@@ -120,6 +126,12 @@ pub fn run() {
             accounts::settings_save,
             accounts::restart_mode,
             accounts::accounts_initialize,
+            #[cfg(target_os = "macos")]
+            macos_notifications::macos_notification_status,
+            #[cfg(target_os = "macos")]
+            macos_notifications::macos_notification_permission,
+            #[cfg(target_os = "macos")]
+            macos_notifications::macos_notification_test,
             desktop::desktop_snapshot,
             desktop::desktop_save,
             desktop::desktop_lock,

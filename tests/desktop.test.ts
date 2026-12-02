@@ -54,6 +54,52 @@ describe('desktop preferences and security shell',()=>{
   it('routes per-account notification controls to the correct account',async()=>{const a=useAccounts(),d=useDesktop();await a.refresh();await d.refresh();const wrapper=mount(DesktopPreferences,{props:{tab:'notifications'}});const toggle=wrapper.findAll('.setting-toggle').find(item=>item.text()==='Account 2')!;await toggle.get('input').setValue(true);await flushPromises();expect(invoke).toHaveBeenCalledWith('account_update',{id:'b',name:'Account 2',icon:'jade',notificationsEnabled:true});wrapper.unmount();});
   it('associates unread indicators with native account IDs without inventing counts',async()=>{desktop.unread={a:{count:4,unread:true},c:{count:null,unread:true}};const wrapper=mount(App,{global:{plugins:[createPinia()]}});await flushPromises();const buttons=wrapper.findAll('.account-item');expect(buttons[0]!.get('.unread-badge').text()).toBe('4');expect(buttons[1]!.find('.unread-badge').exists()).toBe(false);expect(buttons[2]!.get('.unread-badge').text()).toBe('•');wrapper.unmount();});
 });
+describe('macOS notifications',()=>{
+  it('requests native permission explicitly and enables the labeled test after approval',async()=>{
+    accounts.macos=true;
+    invoke.mockImplementation(async(name)=>{
+      if(name==='macos_notification_status')return {available:true,authorization:'not_requested',alerts_enabled:false,sound_enabled:false};
+      if(name==='macos_notification_permission')return {available:true,authorization:'authorized',alerts_enabled:true,sound_enabled:true};
+      return name==='desktop_snapshot'?structuredClone(desktop):name==='account_snapshot'?structuredClone(accounts):undefined;
+    });
+    await useAccounts().refresh();await useDesktop().refresh();
+    const wrapper=mount(DesktopPreferences,{props:{tab:'notifications'}});await flushPromises();
+    expect(wrapper.text()).toContain('Not requested');
+    expect(wrapper.text()).toContain('Initial sync is silent for 30 seconds');
+    expect(wrapper.text()).not.toContain('feature is unavailable');
+    expect(wrapper.text()).not.toContain('Hide message previews');
+    const test=()=>wrapper.findAll('button').find(b=>b.text()==='Send test notification')!;
+    expect(test().attributes('disabled')).toBeDefined();
+    expect(invoke.mock.calls.some(c=>c[0]==='macos_notification_permission'||c[0]==='macos_notification_test')).toBe(false);
+    await wrapper.findAll('button').find(b=>b.text()==='Allow macOS notifications')!.trigger('click');await flushPromises();
+    expect(wrapper.text()).toContain('Allowed');expect(test().attributes('disabled')).toBeUndefined();
+    await test().trigger('click');await flushPromises();expect(invoke).toHaveBeenCalledWith('macos_notification_test');
+    wrapper.unmount();
+  });
+  it('keeps the test disabled when macOS denies notification permission',async()=>{
+    accounts.macos=true;
+    invoke.mockImplementation(async(name)=>name==='macos_notification_status'?{available:true,authorization:'denied',alerts_enabled:false,sound_enabled:false}:name==='desktop_snapshot'?structuredClone(desktop):name==='account_snapshot'?structuredClone(accounts):undefined);
+    await useAccounts().refresh();await useDesktop().refresh();
+    const wrapper=mount(DesktopPreferences,{props:{tab:'notifications'}});await flushPromises();
+    expect(wrapper.text()).toContain('Denied');expect(wrapper.text()).toContain('System Settings');
+    expect(wrapper.findAll('button').find(b=>b.text()==='Send test notification')!.attributes('disabled')).toBeDefined();
+    wrapper.unmount();
+  });
+});
+describe('macOS downloads',()=>{
+  it('enables save preferences and completion history without unsupported transfer controls',async()=>{
+    accounts.macos=true;
+    desktop.downloads=[{id:'file',account_id:'a',name:'report.pdf',received:0,total:null,state:'downloading',saved_path:null}];
+    await useAccounts().refresh();await useDesktop().refresh();
+    const wrapper=mount(DesktopPreferences,{props:{tab:'downloads'}});
+    expect(wrapper.text()).toContain('Ask where to save');
+    expect(wrapper.text()).toContain('report.pdf');
+    expect(wrapper.text()).toContain('Byte progress and cancellation');
+    expect(wrapper.text()).not.toContain('feature is unavailable');
+    expect(wrapper.findAll('button').some(b=>b.text()==='Cancel')).toBe(false);
+    wrapper.unmount();
+  });
+});
 describe('shell localization',()=>{
   it('resolves English, Simplified and Traditional Chinese including system variants',()=>{expect(resolveLanguage('system','zh-Hant-HK')).toBe('zh-TW');expect(resolveLanguage('system','zh-SG')).toBe('zh-CN');expect(resolveLanguage('en','zh-CN')).toBe('en');for(const value of Object.values(messages)){expect(value['zh-CN']).toBeTruthy();expect(value['zh-TW']).toBeTruthy();}setLanguage('zh-CN');expect(t('Settings')).toBe('设置');setLanguage('zh-TW');expect(t('Settings')).toBe('設定');});
   it('renders the complete production settings in Traditional Chinese',async()=>{accounts.settings.language='zh-TW';const wrapper=mount(App,{global:{plugins:[createPinia()]}});await flushPromises();await wrapper.get('[aria-label="設定"]').trigger('click');await flushPromises();expect(wrapper.get('[role="dialog"]').text()).toContain('隱私與安全');expect(wrapper.get('[role="dialog"]').text()).toContain('外觀');const button=wrapper.findAll('.settings-nav button').find(b=>b.text()==='通知')!;await button.trigger('click');expect(wrapper.get('[role="dialog"]').text()).toContain('隱藏訊息預覽');wrapper.unmount();});

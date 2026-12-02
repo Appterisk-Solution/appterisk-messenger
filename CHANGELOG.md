@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.9 - macOS unread-activity notifications
+
+- Add native macOS notification permission status, an explicit permission request and a labeled test notification in Settings.
+- Show coalesced WhatsApp unread-activity banners when its validated unread count increases; suppress startup sync, duplicate titles, app DND, disabled accounts and application-lock activity.
+- Route notification clicks to their original account while preserving the app lock, and clear obsolete alerts when accounts are disabled/removed or marked read.
+- Alerts contain account activity only; message previews, unchanged unread-chat counts, Telegram/Discord events and delivery while the app is quit are unsupported. macOS notification settings and Focus still control presentation. Windows notification handling is unchanged.
+
+## 0.5.8 - macOS downloads
+
+- Enable native WKWebView attachment downloads with a macOS Save panel or configured Downloads folder.
+- Stage transfers privately and finalize without overwriting existing files; show completed, cancelled, failed or interrupted status in Downloads settings.
+- Preserve native provider sessions and blob handling; never reopen downloaded files automatically or grant filesystem IPC to providers.
+- Mac byte progress and cancellation after transfer start remain unavailable in the pinned native download API. Cancel before starting in the Save panel. Windows download handling is unchanged.
+
 ## 0.5.7 - Microsoft Store certification corrections
 
 - Removed the denied unvirtualizedResources capability and all AppData virtualization exclusions.

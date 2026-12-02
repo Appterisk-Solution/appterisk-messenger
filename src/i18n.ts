@@ -5,6 +5,12 @@ export function resolveLanguage(language:string,system=navigator.language):Local
 export function setLanguage(language:string){locale.value=resolveLanguage(language);return locale.value;}
 // Both Chinese locales cover the production shell, accessibility labels and desktop settings.
 const translations:[string,string,string][]=[
+['Allow macOS notifications in Settings → Notifications.','请在设置 → 通知中允许 macOS 通知。','請在設定 → 通知中允許 macOS 通知。'],
+['macOS permission','macOS 权限','macOS 權限'],['Allow macOS notifications','允许 macOS 通知','允許 macOS 通知'],['Refresh permission','刷新权限状态','重新整理權限狀態'],['Send test notification','发送测试通知','傳送測試通知'],['Not requested','尚未请求','尚未要求'],['Denied','已拒绝','已拒絕'],['Allowed','已允许','已允許'],['Quiet delivery','静默送达','靜音傳送'],['Packaged app required','请使用已打包的应用','請使用已封裝的應用程式'],['Checking…','检查中…','檢查中…'],
+['Banners are disabled in macOS notification settings.','macOS 通知设置中的横幅已关闭。','macOS 通知設定中的橫幅已關閉。'],
+['In System Settings → Notifications → Appterisk Messenger, allow notifications and choose Banners or Alerts. macOS Focus can silence banners.','请在系统设置 → 通知 → Appterisk Messenger 中允许通知，并选择横幅或提醒。macOS 专注模式可能会静音横幅。','請在系統設定 → 通知 → Appterisk Messenger 中允許通知，並選擇橫幅或提示。macOS 專注模式可能會將橫幅靜音。'],
+['Mac alerts contain account activity only. Message previews are unavailable.','Mac 提醒仅显示账号活动，不提供消息预览。','Mac 提示僅顯示帳號活動，不提供訊息預覽。'],
+['WhatsApp alerts follow increases in its unread count. Initial sync is silent for 30 seconds. Messages in an already unread chat may not change the count. Telegram and Discord alerts are unavailable.','WhatsApp 提醒根据未读数量增加触发。初始同步的前 30 秒保持静默。已未读聊天中的新消息可能不会改变数量。Telegram 和 Discord 暂不支持提醒。','WhatsApp 提示依據未讀數量增加觸發。初始同步的前 30 秒保持靜音。已未讀聊天中的新訊息可能不會改變數量。Telegram 和 Discord 暫不支援提示。'],
 ["Updates are managed by Microsoft Store. Open the Store Library to check for updates.", "??? Microsoft Store ???????????????", "??? Microsoft Store ?????????????????"],
 ["Startup changes are unavailable in this Store build.", "????????????????", "????????????????"],
 

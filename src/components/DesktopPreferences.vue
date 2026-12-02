@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import {ref} from 'vue';
+import {ref,watch} from 'vue';
 import {useDesktop,type DesktopConfig} from '../stores/desktop';
 import {useAccounts} from '../stores/accounts';
 import {command} from '../services/probe';
 import {t} from '../i18n';
-defineProps<{tab:string}>();
+const props=defineProps<{tab:string}>();
 const desktop=useDesktop(),accounts=useAccounts();
 const currentPassword=ref(''),newPassword=ref(''),confirmation=ref(''),permissionAccount=ref('');
+interface MacNotificationStatus {available:boolean;authorization:string;alerts_enabled:boolean;sound_enabled:boolean}
+const macNotifications=ref<MacNotificationStatus|null>(null);
+async function macStatus(){macNotifications.value=await command<MacNotificationStatus>('macos_notification_status');}
+async function macPermission(){await accounts.run(async()=>{macNotifications.value=await command<MacNotificationStatus>('macos_notification_permission');});}
+async function macTest(){await accounts.run(()=>command('macos_notification_test'));}
+function macPermissionLabel(){return t(({not_requested:'Not requested',denied:'Denied',authorized:'Allowed',provisional:'Quiet delivery',unavailable:'Packaged app required'} as Record<string,string>)[macNotifications.value?.authorization??'']??'Checking…');}
+watch(()=>[accounts.data?.macos,props.tab],async([mac,tab])=>{if(mac&&tab==='notifications')await accounts.run(macStatus);},{immediate:true});
 const permissionKinds=['notifications','microphone','camera','clipboard','autoplay'];
 async function preference<K extends keyof DesktopConfig>(key:K,value:DesktopConfig[K]){await accounts.run(()=>desktop.preference(key,value));}
 async function accountNotification(id:string,enabled:boolean){const a=accounts.data?.accounts.find(a=>a.id===id);if(a)await accounts.run(()=>accounts.mutate('account_update',{id,name:a.name,icon:a.icon,notificationsEnabled:enabled}));}
@@ -18,14 +25,21 @@ function label(kind:string){return t(({notifications:'Notifications',microphone:
 </script>
 <template>
   <section v-if="desktop.data">
-    <template v-if="accounts.data?.macos&&['notifications','downloads'].includes(tab)"><h3>{{t(tab==='notifications'?'Notifications':'Downloads')}}</h3><p class="field-help">This feature is unavailable in the experimental macOS build.</p></template>
-    <template v-else-if="tab==='notifications'"><p class="eyebrow">{{ t('STAY IN THE LOOP') }}</p><h3>{{ t('Notifications') }}</h3><p class="section-description">{{ t('Native notifications are routed to their original account.') }}</p>
+    <template v-if="tab==='notifications'"><p class="eyebrow">{{ t('STAY IN THE LOOP') }}</p><h3>{{ t('Notifications') }}</h3><p class="section-description">{{ t('Native notifications are routed to their original account.') }}</p>
+      <div v-if="accounts.data?.macos">
+        <p class="field-help">{{t('WhatsApp alerts follow increases in its unread count. Initial sync is silent for 30 seconds. Messages in an already unread chat may not change the count. Telegram and Discord alerts are unavailable.')}}</p>
+        <p class="field-label">{{t('macOS permission')}}: {{macPermissionLabel()}}</p>
+        <p v-if="macNotifications?.authorization==='authorized'&&!macNotifications.alerts_enabled" class="field-help">{{t('Banners are disabled in macOS notification settings.')}}</p>
+        <div class="security-actions"><button class="secondary-button" :disabled="accounts.busy||!macNotifications?.available" @click="macPermission">{{t('Allow macOS notifications')}}</button><button class="secondary-button" :disabled="accounts.busy" @click="accounts.run(macStatus)">{{t('Refresh permission')}}</button><button class="secondary-button" :disabled="accounts.busy||macNotifications?.authorization!=='authorized'||!macNotifications?.alerts_enabled||!desktop.data.config.notifications||desktop.data.config.dnd" @click="macTest">{{t('Send test notification')}}</button></div>
+        <p class="field-help">{{t('In System Settings → Notifications → Appterisk Messenger, allow notifications and choose Banners or Alerts. macOS Focus can silence banners.')}}</p>
+        <p class="field-help">{{t('Mac alerts contain account activity only. Message previews are unavailable.')}}</p>
+      </div>
       <label class="setting-toggle"><span>{{ t('Enable desktop notifications') }}</span><input type="checkbox" :checked="desktop.data.config.notifications" :disabled="accounts.busy" @change="preference('notifications',($event.target as HTMLInputElement).checked)" /></label>
       <label class="setting-toggle"><span>{{ t('Do Not Disturb') }}</span><input type="checkbox" :checked="desktop.data.config.dnd" :disabled="accounts.busy" @change="preference('dnd',($event.target as HTMLInputElement).checked)" /></label>
       <label class="setting-toggle"><span>{{ t('Notification sound') }}</span><input type="checkbox" :checked="desktop.data.config.sound" :disabled="accounts.busy" @change="preference('sound',($event.target as HTMLInputElement).checked)" /></label>
-      <label class="setting-toggle"><span>{{ t('Hide message previews') }}</span><input type="checkbox" :checked="desktop.data.config.hide_previews" :disabled="accounts.busy" @change="preference('hide_previews',($event.target as HTMLInputElement).checked)" /></label>
+      <label v-if="!accounts.data?.macos" class="setting-toggle"><span>{{ t('Hide message previews') }}</span><input type="checkbox" :checked="desktop.data.config.hide_previews" :disabled="accounts.busy" @change="preference('hide_previews',($event.target as HTMLInputElement).checked)" /></label>
       <h4 class="field-label">{{ t('Per-account notifications') }}</h4><label v-for="a in accounts.data?.accounts" :key="a.id" class="setting-toggle"><span>{{ a.name }}</span><input type="checkbox" :checked="a.notifications_enabled" :disabled="accounts.busy" @change="accountNotification(a.id,($event.target as HTMLInputElement).checked)" /></label>
-      <p class="field-help">{{ t('Allow the service notification permission when prompted or under Privacy and Security. Windows notification settings also apply.') }}</p>
+      <p v-if="!accounts.data?.macos" class="field-help">{{ t('Allow the service notification permission when prompted or under Privacy and Security. Windows notification settings also apply.') }}</p>
       <p class="field-help">{{ t('Unread numbers come from the WhatsApp window title and may count chats rather than messages. A dot means unread activity without a reliable count.') }}</p>
     </template>
     <template v-else-if="tab==='tray'"><p class="eyebrow">{{ t('KEEP IT CLOSE') }}</p><h3>{{ t('System Tray') }}</h3><p class="section-description">{{ t('Initialized accounts remain alive while the window is hidden. Quit always closes browsers safely.') }}</p>
@@ -35,9 +49,10 @@ function label(kind:string){return t(({notifications:'Notifications',microphone:
     </template>
     <template v-else-if="tab==='downloads'"><p class="eyebrow">{{ t('FILES ON YOUR TERMS') }}</p><h3>{{ t('Downloads') }}</h3><p class="section-description">{{ t('Files use the native save dialog and are never opened automatically. Existing files are not silently overwritten.') }}</p>
       <label class="setting-toggle"><span>{{ t('Ask where to save') }}</span><input type="checkbox" :checked="desktop.data.config.ask_before_saving" :disabled="accounts.busy" @change="preference('ask_before_saving',($event.target as HTMLInputElement).checked)" /></label>
-      <label class="field-label">{{ t('Download directory') }}</label><p class="download-path">{{ desktop.data.config.download_directory??t('Windows Downloads folder') }}</p><button class="secondary-button" :disabled="accounts.busy" @click="folder">{{ t('Choose folder…') }}</button>
+      <label class="field-label">{{ t('Download directory') }}</label><p class="download-path">{{ desktop.data.config.download_directory??(accounts.data?.macos?'Downloads':t('Windows Downloads folder')) }}</p><button class="secondary-button" :disabled="accounts.busy" @click="folder">{{ t('Choose folder…') }}</button>
+      <p v-if="accounts.data?.macos" class="field-help">macOS shows completion status. Byte progress and cancellation after saving begins are unavailable; cancel in the Save dialog before starting.</p>
       <h4 class="field-label">{{ t('Recent downloads') }}</h4><p v-if="!desktop.data.downloads.length" class="field-help">{{ t('No downloads in this session.') }}</p>
-      <article v-for="download in desktop.data.downloads" :key="download.id" class="download-item"><strong>{{ download.name }}</strong><small>{{ accounts.data?.accounts.find(a=>a.id===download.account_id)?.name }} · {{ t(download.state) }}</small><progress v-if="download.state==='downloading'" :value="download.total?download.received:undefined" :max="download.total??1"/><p v-if="download.saved_path" class="download-path">{{ download.saved_path }}</p><button v-if="['choosing','downloading'].includes(download.state)" class="text-button" :disabled="accounts.busy" @click="accounts.run(()=>command('desktop_download_cancel',{id:download.id}))">{{ t('Cancel') }}</button></article>
+      <article v-for="download in desktop.data.downloads" :key="download.id" class="download-item"><strong>{{ download.name }}</strong><small>{{ accounts.data?.accounts.find(a=>a.id===download.account_id)?.name }} · {{ t(download.state) }}</small><progress v-if="download.state==='downloading'" :value="download.total?download.received:undefined" :max="download.total??1"/><p v-if="download.saved_path" class="download-path">{{ download.saved_path }}</p><button v-if="!accounts.data?.macos&&['choosing','downloading'].includes(download.state)" class="text-button" :disabled="accounts.busy" @click="accounts.run(()=>command('desktop_download_cancel',{id:download.id}))">{{ t('Cancel') }}</button></article>
       <p class="field-help">{{ t('Uploads use the official service controls and native file picker. Remote websites receive no privileged filesystem IPC.') }}</p>
     </template>
     <template v-else-if="tab==='privacy'"><p class="eyebrow">{{ t('YOUR DEVICE, YOUR CHOICE') }}</p><h3>{{ t('Privacy and Security') }}</h3><p class="section-description">{{ t('The local lock hides the application. It does not encrypt browser profiles or protect against another Windows administrator.') }}</p>

@@ -209,6 +209,8 @@ pub fn sync(app: &tauri::AppHandle, r: &Runtime) -> Result<()> {
         let ids: Vec<_> = d.accounts.keys().cloned().collect();
         d.unread.retain(|id, _| ids.contains(id));
         drop(d);
+        #[cfg(target_os = "macos")]
+        crate::macos_notifications::prune(app);
         crate::tray::refresh(app);
         emit(app);
     }
@@ -231,6 +233,8 @@ pub fn title(app: &tauri::AppHandle, id: &str, title: &str) {
             }
             d.unread.insert(id.into(), unread);
         }
+        #[cfg(target_os = "macos")]
+        crate::macos_notifications::observed(app, id, unread);
         emit(app);
         crate::tray::refresh(app);
     }
@@ -335,6 +339,8 @@ pub async fn lock_now(app: &tauri::AppHandle) -> Result<()> {
         d.lock.locked = true;
         d.prompts.clear();
     }
+    #[cfg(target_os = "macos")]
+    crate::macos_notifications::clear(app);
     // Hide every native child, including an optional diagnostic panel.
     for (label, view) in app.webviews() {
         if label != "main" {
@@ -386,6 +392,8 @@ pub async fn save_config(app: &tauri::AppHandle, config: DesktopConfig) -> Resul
         s.0.lock().map_err(|_| "Desktop state unavailable")?.config = config.clone();
     }
     if old.hide_previews != config.hide_previews || !config.notifications || config.dnd {
+        #[cfg(target_os = "macos")]
+        crate::macos_notifications::clear(app);
         #[cfg(windows)]
         crate::windows_notifications::clear(app);
     }
@@ -525,6 +533,12 @@ pub async fn desktop_download_cancel(
     ensure_unlocked(&app)?;
     #[cfg(windows)]
     crate::windows_downloads::cancel(&app, &id);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = id;
+        Err("macOS cannot cancel an active native download. Cancel in the Save dialog before starting.".into())
+    }
+    #[cfg(not(target_os = "macos"))]
     Ok(())
 }
 #[tauri::command]

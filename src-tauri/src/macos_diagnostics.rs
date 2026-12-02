@@ -44,6 +44,10 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if phase > 3 {
         return Err("Invalid phase".into());
     }
+    if args.iter().any(|a| a == "--macos-notification-check") {
+        notification_fixture(app, run)?;
+        return Ok(());
+    }
     // Same loopback origin in every store and every process restart.
     let server = std::net::TcpListener::bind("127.0.0.1:18765")?;
     let expected_identity = Arc::new(Mutex::new(String::new()));
@@ -213,6 +217,11 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            if args_downloads_only() {
+                download_fixture(&handle, &report).await?;
+                crate::probe::request_shutdown(&handle, 0);
+                return Ok(());
+            }
             for i in 0..3 {
                 let mut bytes = run.into_bytes();
                 bytes[15] ^= i as u8;
@@ -299,6 +308,183 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             );
             crate::probe::request_shutdown(&handle, 1);
         }
+    });
+    Ok(())
+}
+
+fn args_downloads_only() -> bool {
+    std::env::args().any(|a| a == "--macos-downloads-only")
+}
+
+async fn download_fixture(app: &tauri::AppHandle, report: &std::path::Path) -> Result<(), String> {
+    use crate::desktop::DesktopState;
+    let server = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|_| "Download fixture server unavailable")?;
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buffer = [0; 4096];
+            let Ok(n) = stream.read(&mut buffer) else {
+                continue;
+            };
+            let request = String::from_utf8_lossy(&buffer[..n]);
+            let route = request.split_whitespace().nth(1).unwrap_or("/");
+            let response = if route.starts_with("/file") {
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=fixture.txt\r\nContent-Length: 10\r\nConnection: close\r\n\r\nattachment".to_owned()
+            } else if route.starts_with("/broken") {
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=broken.txt\r\nContent-Length: 100000\r\nConnection: close\r\n\r\npartial".to_owned()
+            } else {
+                let body = "<!doctype html><title>Synthetic download fixture</title><p>Local synthetic files only</p>";
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    let directory = report.join("downloads");
+    std::fs::create_dir_all(&directory).map_err(|_| "Cannot create fixture folder")?;
+    std::fs::write(directory.join("fixture.txt"), b"existing")
+        .map_err(|_| "Cannot seed collision")?;
+    {
+        let state = app.state::<DesktopState>();
+        let mut runtime = state.0.lock().unwrap();
+        runtime.config.ask_before_saving = false;
+        runtime.config.download_directory = Some(directory.to_string_lossy().into_owned());
+    }
+    let builder = WebviewBuilder::new(
+        "macos-download-fixture",
+        WebviewUrl::External(format!("{origin}/").parse().unwrap()),
+    )
+    .on_download(crate::macos_downloads::handler(
+        "synthetic-download".into(),
+        origin.clone(),
+    ));
+    let view = app
+        .get_window("main")
+        .ok_or("Missing window")?
+        .add_child(
+            builder,
+            tauri::LogicalPosition::new(180.0, 180.0),
+            tauri::LogicalSize::new(600.0, 400.0),
+        )
+        .map_err(|_| "Cannot open download fixture")?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    for (index,script) in [
+        "(()=>{let a=document.createElement('a');a.href='/file';a.download='fixture.txt';document.body.append(a);a.click();a.remove()})()",
+        "(()=>{let a=document.createElement('a');a.href='/file';a.download='fixture.txt';document.body.append(a);a.click();a.remove()})()",
+        "(()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['blob-content'],{type:'application/octet-stream'}));a.download='blob.txt';document.body.append(a);a.click();a.remove()})()",
+        "(()=>{let a=document.createElement('a');a.href='/broken';a.download='broken.txt';document.body.append(a);a.click();a.remove()})()",
+    ].into_iter().enumerate() {
+        app.state::<DesktopState>().0.lock().unwrap().config.ask_before_saving = index == 0 && std::env::args().any(|a| a == "--macos-download-panel-check" || a == "--macos-download-panel-cancel");
+        view.eval(script).map_err(|_|"Cannot start synthetic download")?;
+        let start=std::time::Instant::now();
+        loop {
+            let states={let state=app.state::<DesktopState>();let runtime=state.0.lock().unwrap();runtime.downloads.values().filter(|d|d.account_id=="synthetic-download").map(|d|d.state.clone()).collect::<Vec<_>>()};
+            if states.len()==index+1 && states.iter().all(|s|!matches!(s.as_str(),"choosing"|"downloading")) {
+                if index == 0 && std::env::args().any(|a| a == "--macos-download-panel-cancel") {
+                    if states != vec!["cancelled"] || std::fs::read_dir(&directory).unwrap().count() != 1 { return Err("Save-panel cancellation wrote a file".into()); }
+                    view.close().map_err(|_| "Cannot close cancelled fixture")?;
+                    std::fs::write(report.join("download-cancel.json"),json!({"pass":true,"savePanelCancelled":true,"noTransferOrPartialFile":true}).to_string()).map_err(|_| "Cannot save cancellation evidence")?;
+                    return Ok(());
+                }
+                let expected_failures=usize::from(index==3);
+                if states.iter().filter(|s|s.as_str()=="completed").count()!=index+1-expected_failures {return Err("Unexpected download completion state".into());}
+                break;
+            }
+            if start.elapsed()>Duration::from_secs(20) {return Err(format!("Native download fixture timed out at step {index}"));}
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    view.close().map_err(|_| "Cannot close download fixture")?;
+    for (name, expected) in [
+        ("fixture.txt", &b"existing"[..]),
+        ("fixture (1).txt", &b"attachment"[..]),
+        ("fixture (2).txt", &b"attachment"[..]),
+        ("blob.txt", &b"blob-content"[..]),
+    ] {
+        if std::fs::read(directory.join(name)).map_err(|_| "Missing fixture download")? != expected
+        {
+            return Err("Downloaded synthetic bytes differ".into());
+        }
+    }
+    if directory.join("broken.txt").exists() || std::fs::read_dir(&directory).unwrap().count() != 4
+    {
+        return Err("Failed transfer left a partial file".into());
+    }
+    std::fs::write(report.join("downloads.json"),json!({"pass":true,"http":true,"blob":true,"sameUrlSequential":true,"preservesExisting":true,"interruptedCleanup":true}).to_string()).map_err(|_|"Cannot save download evidence")?;
+    Ok(())
+}
+
+fn notification_fixture(
+    app: &tauri::AppHandle,
+    run: uuid::Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
+    app.get_window("main")
+        .ok_or("Missing shell")?
+        .set_title("Appterisk notification check — synthetic accounts")?;
+    let report = crate::profile_paths::app_data_root(app)?
+        .join("diagnostic-runs")
+        .join(run.to_string());
+    std::fs::create_dir_all(&report)?;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result:Result<(),String>=async {
+            let id={
+                let state=app.state::<crate::accounts::AccountState>();let mut r=state.0.lock().await;
+                let a=r.db.add("Synthetic notification account A",None)?;
+                let b=r.db.add("Synthetic notification account B",None)?;
+                r.db.update(&a.id,&a.name,"jade",true)?;r.db.update(&b.id,&b.name,"jade",true)?;
+                crate::desktop::sync(&app,&r)?;
+                b.id
+            };
+            {
+                let state=app.state::<crate::desktop::DesktopState>();let mut d=state.0.lock().unwrap();
+                d.config.notifications=true;d.config.dnd=false;
+            }
+            // Every privileged notification command must reject a non-shell view.
+            let remote=app.get_window("main").unwrap().add_child(WebviewBuilder::new("notification-ipc-fixture",WebviewUrl::External("about:blank".parse().unwrap())),tauri::LogicalPosition::new(-32000.0,-32000.0),tauri::LogicalSize::new(100.0,100.0)).map_err(|_|"Cannot create IPC fixture")?;
+            if crate::macos_notifications::macos_notification_status(app.clone(),remote.clone()).await.is_ok()
+                || crate::macos_notifications::macos_notification_permission(app.clone(),remote.clone()).await.is_ok()
+                || crate::macos_notifications::macos_notification_test(app.clone(),remote.clone()).await.is_ok() { return Err("Remote notification IPC was allowed".into()); }
+            remote.close().map_err(|_|"Cannot close IPC fixture")?;
+            crate::desktop::title(&app,&id,"WhatsApp");crate::desktop::title(&app,&id,"(5) WhatsApp");
+            // Exercise the real trusted-shell permission button while the app is foregrounded.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            crate::desktop::restore(&app,true);
+            let start=std::time::Instant::now();
+            loop {
+                let settings=crate::macos_notifications::status(&app).await?;
+                if settings.authorization=="authorized" && settings.alerts_enabled {break;}
+                if start.elapsed()>Duration::from_secs(180){return Err("Allow notifications in the synthetic check app's Notifications settings".into());}
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            crate::macos_notifications::debug_submit_route(&app,&id).await?;
+            std::fs::write(report.join("notification-stage.json"),json!({"stage":"submitted"}).to_string()).map_err(|_|"Cannot save submission evidence")?;
+            let start=std::time::Instant::now();let mut delivered=false;
+            loop {
+                let was_delivered=delivered;
+                delivered|=crate::macos_notifications::debug_delivered(&app,&id).await?;
+                if delivered && !was_delivered { let _=std::fs::write(report.join("notification-stage.json"),json!({"stage":"delivered"}).to_string()); }
+                let routed=app.state::<crate::desktop::DesktopState>().0.lock().unwrap().pending_account.as_deref()==Some(id.as_str());
+                if routed {
+                    std::fs::write(report.join("notifications.json"),json!({"pass":true,"authorized":true,"submitted":true,"delivered":delivered,"clickRoutedToAccountB":true,"remoteIPCRejected":true,"source":"explicit synthetic routing test"}).to_string()).map_err(|_|"Cannot save test evidence")?;
+                    crate::macos_notifications::clear(&app);
+                    return Ok(());
+                }
+                if start.elapsed()>Duration::from_secs(90){return Err("Click the labeled synthetic notification to finish routing verification".into());}
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }.await;
+        if let Err(error) = &result {
+            let _ = std::fs::write(
+                report.join("notifications.json"),
+                json!({"pass":false,"error":error}).to_string(),
+            );
+        }
+        crate::probe::request_shutdown(&app, if result.is_ok() { 0 } else { 1 });
     });
     Ok(())
 }

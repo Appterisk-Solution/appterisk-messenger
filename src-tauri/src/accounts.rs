@@ -447,6 +447,8 @@ pub async fn initialize(
             .on_new_window(move|url,_|{if !crate::deep_links::incoming(&external_app,url.as_str())&&external_url(&url)&&!crate::desktop::locked(&external_app){let _=open::that_detached(url.as_str());}NewWindowResponse::Deny})
             .on_document_title_changed(move|_,title|crate::desktop::title(&title_app,&title_id,&title))
             .on_page_load(move|view,payload|{if platform.navigation(payload.url()){
+                #[cfg(target_os = "macos")]
+                if matches!(payload.event(),tauri::webview::PageLoadEvent::Started) { crate::macos_notifications::reset(&event_app,&event_id); }
                 let _=event_app.emit_to("main","account-load",json!({"id":event_id,"loaded":matches!(payload.event(),tauri::webview::PageLoadEvent::Finished)}));
                 #[cfg(target_os = "macos")]
                 if compatibility_logging && matches!(payload.event(),tauri::webview::PageLoadEvent::Finished){crate::macos_profiles::observe_capabilities(&view,&event_id);}
@@ -469,9 +471,12 @@ pub async fn initialize(
         };
         #[cfg(target_os = "macos")]
         let builder = crate::macos_profiles::configure(builder, id)?
-            // Native media permissions and managed downloads need separate Mac adapters.
+            // Native media permissions still need a separate Mac adapter.
             .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
-            .on_download(|_, _| false);
+            .on_download(crate::macos_downloads::handler(
+                id.to_owned(),
+                platform.origin.to_owned(),
+            ));
         let window = app.get_window("main").ok_or("Main window unavailable.")?;
         // Create offscreen so a new native child can never cover an open shell dialog.
         let view = window

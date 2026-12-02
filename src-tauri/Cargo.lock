@@ -49,14 +49,18 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "appterisk-messenger"
-version = "0.5.7"
+version = "0.5.9"
 dependencies = [
  "argon2",
  "base64 0.22.1",
+ "block2",
  "dunce",
  "futures-util",
  "minisign-verify",
+ "objc2",
+ "objc2-app-kit",
  "objc2-foundation",
+ "objc2-user-notifications",
  "objc2-web-kit",
  "open",
  "plist",
@@ -2757,6 +2761,8 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags 2.13.2",
+ "block2",
  "objc2",
  "objc2-foundation",
 ]

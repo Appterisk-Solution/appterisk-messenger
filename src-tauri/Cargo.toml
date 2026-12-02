@@ -1,7 +1,7 @@
 [package]
 license = "MIT"
 name = "appterisk-messenger"
-version = "0.5.7"
+version = "0.5.9"
 description = "Appterisk Messenger production account manager"
 authors = ["you"]
 edition = "2024"
@@ -46,6 +46,10 @@ windows = { version = "=0.62.2", features = ["Win32_System_Com", "Win32_UI_Input
 winreg = "0.56.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+block2 = "=0.6.2"
+objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationSettings", "UNNotification", "UNNotificationResponse", "UNNotificationRequest", "UNNotificationContent", "UNNotificationSound", "UNNotificationTrigger"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication"] }
 objc2-foundation = "=0.3.2"
 objc2-web-kit = "=0.3.2"
 plist = "=1.10.4"
