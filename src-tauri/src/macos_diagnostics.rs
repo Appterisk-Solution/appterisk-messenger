@@ -52,7 +52,12 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         microphone_fixture(app, run)?;
         return Ok(());
     }
-    if args.iter().any(|a| a == "--macos-calling-check") {
+    if args.iter().any(|a| {
+        a == "--macos-calling-check"
+            || a == "--macos-pdf-check"
+            || a == "--macos-pdf-webtp-check"
+            || a == "--macos-links-check"
+    }) {
         calling_fixture(app, run)?;
         return Ok(());
     }
@@ -553,14 +558,36 @@ fn calling_fixture(
     app: &tauri::AppHandle,
     run: uuid::Uuid,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let links_check = std::env::args().any(|a| a == "--macos-links-check");
+    let webtp_check = std::env::args().any(|a| a == "--macos-pdf-webtp-check");
+    let blocked_control = std::env::args().any(|a| a == "--macos-pdf-webtp-blocked-control");
+    let pdf_check = std::env::args().any(|a| a == "--macos-pdf-check");
     let server = std::net::TcpListener::bind("127.0.0.1:0")?;
     let origin = format!("http://{}", server.local_addr()?);
     std::thread::spawn(move || {
         for mut stream in server.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
             let mut buffer = [0; 2048];
-            let _ = stream.read(&mut buffer);
-            let body = include_str!("../diagnostics/macos-calling.html");
+            let n = stream.read(&mut buffer).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buffer[..n]);
+            if (pdf_check || links_check) && request.starts_with("GET /fixture.pdf") {
+                let body = include_bytes!("../diagnostics/preview-fixture.pdf");
+                let disposition = if request.contains("/fixture.pdf?attachment") {
+                    "attachment"
+                } else {
+                    "inline"
+                };
+                let _=stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Disposition: {disposition}; filename=synthetic.pdf\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len()).as_bytes());
+                let _ = stream.write_all(body);
+                continue;
+            }
+            let body = if links_check {
+                include_str!("../diagnostics/macos-links.html")
+            } else if pdf_check {
+                include_str!("../diagnostics/macos-pdf.html")
+            } else {
+                include_str!("../diagnostics/macos-calling.html")
+            };
             let _=stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes());
         }
     });
@@ -575,12 +602,23 @@ fn calling_fixture(
     tauri::async_runtime::spawn(async move {
         let result:Result<(),String>=async{
             let id={let state=app.state::<crate::accounts::AccountState>();let mut r=state.0.lock().await;let account=r.db.add("Synthetic calling account",None)?;crate::desktop::sync(&app,&r)?;account.id};
+            if pdf_check || links_check {let state=app.state::<crate::desktop::DesktopState>();let mut d=state.0.lock().unwrap();d.config.ask_before_saving=false;d.config.download_directory=Some(root.to_string_lossy().into_owned());}
+            let navigation_origin=if webtp_check {"https://web.whatsapp.com".to_owned()}else{origin.clone()};let initial_url=if webtp_check {"https://web.whatsapp.com/".to_owned()}else{format!("{origin}/")};
             let popup_id=id.clone();let popup_origin=origin.clone();let popup_app=app.clone();let permission_origin=origin.clone();let title_id=id.clone();let title_app=app.clone();let report=root.clone();
             let core_pass=Arc::new(std::sync::atomic::AtomicBool::new(false));let core=core_pass.clone();let devices=Arc::new(std::sync::atomic::AtomicBool::new(false));let device_live=devices.clone();
-            let builder=WebviewBuilder::new("calling-fixture",WebviewUrl::External(format!("{origin}/").parse().unwrap()))
+            let builder=WebviewBuilder::new(crate::accounts::label(&id),WebviewUrl::External(initial_url.parse().unwrap()))
+                .initialization_script(if webtp_check {include_str!("../diagnostics/macos-document-frame.js").replace("__PDF_BYTES__",&serde_json::to_string(include_bytes!("../diagnostics/preview-fixture.pdf").as_slice()).unwrap())}else{String::new()})
+                .on_navigation(move |url| if webtp_check {url.origin().ascii_serialization()==navigation_origin || (!blocked_control && crate::macos_profiles::document_frame(url,&navigation_origin))}else{(!pdf_check && !links_check) || (url.scheme()=="http" && url.origin().ascii_serialization()==navigation_origin) || crate::macos_profiles::document_blob(url,&navigation_origin)})
                 .on_new_window(move|url,features|crate::macos_call_windows::fixture(&popup_app,&popup_id,&url,&popup_origin,features))
                 .on_permission_request(move|view,kind|crate::macos_media::fixture_request(kind,view.url().is_ok_and(|u|u.origin().ascii_serialization()==permission_origin),false))
                 .on_document_title_changed(move|view,title|{
+                    if title=="DOCUMENT_FRAME_RENDERED" || title=="DOCUMENT_FRAME_RENDER_FAILED" {
+                        let _=std::fs::write(report.join("document-frame-render.json"),json!({"rendered":title=="DOCUMENT_FRAME_RENDERED","generatedPdfOnly":true,"personalDocumentSupplied":false}).to_string());
+                    }
+                    if title=="DOCUMENT_FRAME_READY" || title=="DOCUMENT_FRAME_TIMEOUT" {
+                        let pass=title=="DOCUMENT_FRAME_READY";
+                        let _=std::fs::write(report.join(if blocked_control {"document-frame-control.json"}else{"document-frame.json"}),json!({"ready":pass,"blockedControl":blocked_control,"personalDocumentSupplied":false}).to_string());
+                    }
                     if let Some(raw)=title.strip_prefix("CALL_CORE:"){
                         let flags=serde_json::from_str::<Value>(raw).unwrap_or(Value::Null);let app=title_app.clone();let id=title_id.clone();let report=report.clone();let core=core.clone();let view=view.clone();
                         tauri::async_runtime::spawn(async move{
@@ -616,8 +654,10 @@ fn calling_fixture(
                         let _=std::fs::write(report.join("calling-error.json"),json!({"pass":false,"errorKind":error}).to_string());let app=title_app.clone();crate::probe::request_shutdown(&app,1);
                     }
                 });
+            let builder=if links_check {builder.on_download(crate::macos_downloads::handler(id.clone(),origin.clone()))}else{builder};
             let builder=crate::macos_profiles::configure(builder,&id)?;
-            app.get_window("main").unwrap().add_child(builder,tauri::LogicalPosition::new(180.0,180.0),tauri::LogicalSize::new(900.0,550.0)).map_err(|_|"Cannot create calling fixture")?;Ok(())
+            let view=app.get_window("main").unwrap().add_child(builder,tauri::LogicalPosition::new(180.0,180.0),tauri::LogicalSize::new(900.0,550.0)).map_err(|_|"Cannot create calling fixture")?;
+            if links_check {crate::macos_links::attach(&view,&origin,false).await?;}Ok(())
         }.await;
         if let Err(error) = result {
             let _ = std::fs::write(

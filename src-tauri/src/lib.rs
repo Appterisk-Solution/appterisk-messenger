@@ -16,6 +16,8 @@ mod macos_diagnostics;
 #[cfg(target_os = "macos")]
 mod macos_downloads;
 #[cfg(target_os = "macos")]
+mod macos_links;
+#[cfg(target_os = "macos")]
 mod macos_media;
 #[cfg(target_os = "macos")]
 mod macos_notifications;

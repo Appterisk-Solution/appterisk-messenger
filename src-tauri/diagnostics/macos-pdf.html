@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Synthetic PDF checks</title>
+<h1>PDF preview checks</h1><p>Generated test document only. No account content.</p>
+<button onclick="window.open('/fixture.pdf','_blank')">Preview direct PDF</button>
+<button onclick="window.open('/fixture.pdf?attachment','_blank')">Open attachment PDF</button>
+<button id="blob">Preview blob PDF</button>
+<button id="embedded">Preview embedded blob PDF</button>
+<iframe id="embedded-view" title="Embedded synthetic PDF" style="display:none;width:95%;height:300px;border:0"></iframe>
+<p id="result"></p>
+<script>
+document.getElementById('embedded').onclick=async()=>{const b=await(await fetch('/fixture.pdf')).blob();const frame=document.getElementById('embedded-view');frame.style.display='block';frame.src=URL.createObjectURL(b);document.getElementById('result').textContent='Embedded PDF requested';};
+document.getElementById('blob').onclick=async()=>{const w=window.open('about:blank','_blank');const b=await(await fetch('/fixture.pdf')).blob();w.location=URL.createObjectURL(b);};
+</script>

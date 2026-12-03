@@ -122,7 +122,9 @@ fn allowed_url(url: &tauri::Url, origin: &str) -> bool {
         return true;
     }
     if url.scheme() == "blob" {
-        return url.origin().ascii_serialization() == origin;
+        return crate::macos_profiles::document_blob(url, origin)
+            || (origin == "https://web.whatsapp.com"
+                && crate::macos_profiles::document_blob(url, "https://webtp.whatsapp.net"));
     }
     #[cfg(debug_assertions)]
     if crate::accounts::synthetic_mode()
@@ -139,6 +141,14 @@ pub fn handler(
     account: String,
     origin: String,
 ) -> impl Fn(Webview, DownloadEvent<'_>) -> bool + Send + Sync + 'static {
+    handler_with_completion(account, origin, |_, _| {})
+}
+
+pub fn handler_with_completion(
+    account: String,
+    origin: String,
+    completed: impl Fn(&Webview, &Path) + Send + Sync + 'static,
+) -> impl Fn(Webview, DownloadEvent<'_>) -> bool + Send + Sync + 'static {
     // macOS Finished has no path or transfer ID. Permit only one transfer per
     // original URL per view so completions can never be assigned to another file.
     let transfers = Arc::new(Mutex::new(HashMap::<String, Slot>::new()));
@@ -153,6 +163,9 @@ pub fn handler(
                     || !view
                         .url()
                         .is_ok_and(|source| source.origin().ascii_serialization() == origin)
+                        && !crate::macos_call_windows::inherited_blank_origin(
+                            &view, &account, &origin,
+                        )
                     || !allowed_url(&url, &origin)
                 {
                     return false;
@@ -263,7 +276,12 @@ pub fn handler(
                     let id = transfer.id.clone();
                     if success {
                         match finalize(transfer) {
-                            Ok((path, bytes)) => update(app, &id, "completed", Some(path), bytes),
+                            Ok((path, bytes)) => {
+                                update(app, &id, "completed", Some(path.clone()), bytes);
+                                if !desktop::locked(app) && !crate::health::closing() {
+                                    completed(&view, &path);
+                                }
+                            }
                             Err(_) => update(app, &id, "failed", None, 0),
                         }
                     } else {
@@ -306,14 +324,22 @@ mod tests {
         for value in [
             "https://cdn.example.test/file",
             "blob:https://web.whatsapp.com/123",
+            "blob:https://webtp.whatsapp.net/123",
         ] {
             assert!(allowed_url(&value.parse().unwrap(), origin));
         }
+        assert!(!allowed_url(
+            &"blob:https://webtp.whatsapp.net/123".parse().unwrap(),
+            "https://discord.com"
+        ));
         for value in [
             "file:///etc/passwd",
             "http://example.test/file",
             "data:text/plain,secret",
             "blob:https://evil.example/123",
+            "blob:https://other.whatsapp.net/123",
+            "blob:https://webtp.whatsapp.net:8443/123",
+            "blob:https://user:pass@webtp.whatsapp.net/123",
             "https://user:password@example.test/file",
         ] {
             assert!(!allowed_url(&value.parse().unwrap(), origin));

@@ -99,3 +99,59 @@ Validation on 2026-12-02: 38 Rust tests, 27 frontend tests, ESLint, TypeScript b
 Native download checks and three independent stores through three complete restarts passed again (run `26d51622-2d60-4515-bed8-d43b3167fe7c`). Real authenticated WhatsApp outgoing/incoming voice and video calls remain owner acceptance work; successful local WebRTC does not prove provider support for embedded WKWebView. Calling may also be unavailable to an account during the provider rollout.
 
 Final 0.5.11 packaging: arm64 app and DMG built successfully. The packaged Info.plist contains both microphone and camera usage descriptions, and entitlement inspection confirms audio-input and camera resource access. Strict code-signature and DMG checksum verification passed. The build remains ad-hoc signed and is not notarized. The isolated calling-check app was unregistered and moved to Trash; evidence remains, and the installed Messenger app/profiles were not replaced.
+
+
+## 0.5.12 PDF preview follow-up
+
+Reproduced on this Mac using a generated, nonpersonal PDF: direct inline and same-origin blob popup PDFs rendered, but an HTTP PDF with Content-Disposition attachment produced an empty service window. The service popup explicitly denied every download. The pinned Wry response policy routes attachment responses to its download hook, so no document was rendered. This is a locally proven defect, not proof of the friend's exact provider response.
+
+Service windows now use the existing native download handler, preserving destination selection, cancellation, collision protection and transfer cleanup. A completed saved file with both a PDF extension and the PDF header is displayed by WebKit in the same managed window. Only that exact completed local URL is additionally allowed; arbitrary local paths and shell IPC remain forbidden. Non-PDF downloads are saved without automatic opening. A verified account opener can supply inherited about:blank source provenance for the first download. App lock and shutdown prevent completion-triggered navigation. Existing direct/blob rendering and Windows code paths remain unchanged.
+
+Using the disposable debug --macos-pdf-check fixture (run `5aba5c1f-9f27-4bd2-9854-8d9b1ffa5ecc`), CUA visually verified the test page text and colored rectangle before the fix for inline/blob PDFs, reproduced the blank attachment window, then verified the attachment PDF and blob preview rendered after the fix. The fixture saves only its generated PDF into its diagnostic-run directory; personal accounts/chats were not inspected. Real WhatsApp attachment acceptance remains pending.
+
+Checks: 39 Rust tests, 27 frontend tests, TypeScript build, ESLint and Rust formatting passed. Native download/isolation regression checks passed again, including three-store restart persistence (run `cd600c9c-d0ed-4430-b4dc-1b415f003009`). The isolated PDF-check app was closed, unregistered and moved to Trash; diagnostic evidence remains.
+
+Final 0.5.12 arm64 app/DMG packaging completed; packaged version is 0.5.12, strict app signature and DMG checksum verification passed. Ad-hoc signing remains in use; no notarization is claimed. The installed Messenger application and real account stores were not replaced.
+
+
+## 0.5.13 embedded PDF frame navigation
+
+The owner's 0.5.12 screenshot shows a spinner inside WhatsApp's own document overlay, rather than a new service window. The earlier popup fix did not cover this path. Source inspection of pinned Wry confirms its navigation callback runs for frame navigations as well as top-level navigations. The account callback accepted HTTPS official-origin URLs only, rejecting same-origin blob document frames.
+
+The disposable PDF fixture was extended with an embedded blob iframe and the account's strict navigation policy. Before changing the policy, CUA verified an empty frame left at about:blank. With the Mac-only same-origin blob allowance, CUA verified the frame reached its own loopback blob URL and rendered the generated PDF's text. Run `9b6e2143-72d4-4f23-9e71-2661aeaf2df3`; evidence `embedded-pdf.json`. No real attachment bytes, page text, messages or profile secrets were read. This establishes the frame-navigation defect and local fix; the owner's actual WhatsApp document must still be retried.
+
+The helper validates the blob's embedded HTTP(S) origin and rejects credentials, opaque/null origins, foreign hosts/ports, file/data and about:blank URLs. It is used only by the Mac account navigation callback. No provider scripts, API values, permissions, engine features or browser identity are spoofed. Windows navigation remains unchanged.
+
+Checks for this follow-up: 40 Rust tests, 27 frontend tests, TypeScript build, ESLint and Rust formatting passed. Native downloads and independent-store persistence through three full restarts passed again (run `b26d16c4-2469-458a-9502-eaf4ee2e83d5`). The embedded-PDF check app was closed, unregistered and moved to Trash. Synthetic evidence was retained.
+
+Final 0.5.13 arm64 app and DMG built successfully. Strict app signature, packaged version and DMG checksum checks passed. The build is ad-hoc signed, without Apple notarization. The installed owner app and real profiles were not replaced.
+
+
+## 0.5.14 actual official renderer frames
+
+Owner acceptance of 0.5.13 failed: WhatsApp's viewer still kept loading, and its download button also failed. The previous local blob tests were insufficient to establish real WhatsApp viewer support. Public WhatsApp modules fetched without authentication on 2026-12-02 identify an independently hosted document viewer/thumbnail and a postMessage readiness bridge. The runtime endpoint was verified by an unlinked native test, not inferred from a generic HTTP 200 response (a non-browser request could return a Content Not Found page).
+
+The Mac WhatsApp account filter now permits only HTTPS webtp.whatsapp.net on default port 443, without credentials, and exactly /pdf-viewer/ or /pdf-thumbnail/. It does not permit pdf-sharer, arbitrary routes, other whatsapp.net subdomains or non-WhatsApp account use. Wry's public callback provides only the URL, so this exception applies to navigation within the unprivileged account view, not a guaranteed subframe-only callback. These pages receive no shell IPC or extra media permissions. The native download hook additionally accepts blobs with that exact renderer origin only for a WhatsApp account; foreign/opaque/credential-bearing origins remain rejected. No authentication, CORS/CSP, native privacy permission, browser identity or provider feature flag is bypassed.
+
+Actual WebKit experiment, run `03bc86d6-8568-431c-8275-05e4204ba4a4`: a separate signed app used a new named store and an unlinked official main origin. The blocked-policy control could not receive APP_READY within 45 seconds (`document-frame-control.json`: ready false). Allowing the two exact routes received APP_READY from the expected source/origin (`document-frame.json`: ready true). A generated one-page PDF was then passed in browser memory to the official thumbnail renderer through its normal message bridge; it returned success and one page (`document-frame-render.json`: rendered true). CUA verified both resulting fixture status labels. No personal documents, chats, authentication cookies or keys were inspected or transmitted. This proves official frame initialization and generated-PDF decoding in this host's WKWebView; the owner's actual full viewer/download must still be retried.
+
+Adobe's supported-platform list remains narrower than this local experiment: https://helpx.adobe.com/acrobat/web/use-acrobat-extensions/acrobat-for-whatsapp/faqs.html lists Chrome/Edge for WhatsApp Web. No full Acrobat editing compatibility is claimed. Windows navigation and download code are unchanged.
+
+Validation for 0.5.14: 41 Rust tests, ESLint, TypeScript build and Rust formatting passed. The existing frontend suite remained at its previously passing 27 tests; no frontend source changed in this follow-up. Native HTTP/blob download and independent-store three-restart checks passed again (run `c8f72f53-59c8-4e9f-893b-61a402f03e7a`). The official document-frame fixture was closed, unregistered and moved to Trash; evidence remains.
+
+Final 0.5.14 arm64 app/DMG packaging completed. Strict app signature, packaged version and DMG checksum verification passed. Ad-hoc signing remains in use, without Apple notarization. The installed Messenger app and personal stores were not replaced.
+
+
+## 0.5.15 default-browser link routing
+
+The owner reported website links inside WhatsApp not opening in the default browser. Ordinary external navigations were cancelled by the account policy without a browser handoff. Provider-created about:blank windows could also have their subsequent external location rejected by the managed-window policy.
+
+The Mac adapter now wraps the pinned Wry WKNavigationDelegate using public WebKit navigation metadata. Clicked external HTTP(S) links are cancelled inside the account view and passed to the existing system-default-browser opener. Valid chat deep links continue through the existing chooser; locked/shutting-down state suppresses handoff. The narrow official document routes and account origins remain internal, downloads stay with the existing download adapter, and programmatic background-frame loads do not open the browser. No remote privileged IPC or JavaScript click bridge is added.
+
+A provider-created blank service window can hand its first external top-level location to the browser. The native wrapper is installed on the UI thread before WebKit returns the window to its opener, covering immediate location assignment. A handoff flag prevents the temporary window taking focus, and the temporary window closes after the native callback finishes. Other navigation-response/load/download/termination callbacks forward to the original Wry delegate (all seven callbacks implemented by pinned Wry 0.57.3 are covered). The wrapper is retained for view lifetime and detached on account removal, service-window close and shutdown; future Wry upgrades must recheck that callback set.
+
+Native synthetic check on 2026-12-03, run `78479289-faba-44ec-9e4a-d612733aad86`: the system HTTPS handler was Google Chrome. CUA clicked the fixture's ordinary link and verified its exact generated test URL in Chrome. A blank-window location handoff also opened the generated URL in Chrome. After cleanup was added, CUA verified the fixture returned directly to its main window while Chrome retained the opened site. The background iframe remained at about:blank under the navigation policy. A synthetic PDF download through the wrapped delegate saved bytes exactly matching the generated fixture. Only test links/documents were used; no chats or personal link URLs were inspected or logged. Real WhatsApp link acceptance remains owner-dependent.
+
+Follow-up regression: with the new link adapter installed on the managed popup, the generated attachment PDF still saved and rendered its expected text in WebKit (CUA verification; run `43018f97-d07c-4f11-9e19-f234baa91b51`). 42 Rust tests, ESLint, Rust formatting and the TypeScript production build passed. Native HTTP/blob transfers and three-store persistence across three full restarts passed (run `a722bb20-cbf2-429e-a0a6-2d7b3b030bd7`). The synthetic link-check app was closed, unregistered and moved to Trash; evidence remains.
+
+Final 0.5.15 arm64 app/DMG packaging completed. Strict app signature, packaged version and DMG checksum verification passed. Ad-hoc signing remains in use; no notarization is claimed. The installed Messenger app and personal stores were not replaced.

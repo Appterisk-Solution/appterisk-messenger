@@ -445,7 +445,11 @@ pub async fn initialize(
         let compatibility_logging = std::env::args().any(|arg| arg == "--macos-compatibility-log");
         let builder=WebviewBuilder::new(&name,WebviewUrl::External(entry_url.parse().map_err(|_|"Invalid provider URL.")?))
             .incognito(false).devtools(false).disable_drag_drop_handler()
-            .on_navigation(move |url| {if platform.navigation(url){true}else{crate::deep_links::incoming(&link_app,url.as_str());false}})
+            .on_navigation(move |url| {
+                #[cfg(target_os = "macos")]
+                if crate::macos_profiles::document_blob(url,platform.origin) || crate::macos_profiles::document_frame(url,platform.origin){return true;}
+                if platform.navigation(url){true}else{crate::deep_links::incoming(&link_app,url.as_str());false}
+            })
             .on_new_window(move|url,features|{
                 #[cfg(target_os = "macos")]
                 if let Some(response)=crate::macos_call_windows::handle(&external_app,&popup_id,&url,features){return response;}
@@ -504,8 +508,14 @@ pub async fn initialize(
             return Err(error);
         }
         #[cfg(target_os = "macos")]
+        if let Err(error) = crate::macos_links::attach(&view, platform.origin, false).await {
+            let _ = view.close();
+            return Err(error);
+        }
+        #[cfg(target_os = "macos")]
         if let Some(identity) = identity {
             if let Err(error) = crate::macos_profiles::verify_identity(&view, &identity).await {
+                crate::macos_links::detach(&view);
                 let _ = view.close();
                 return Err(error);
             }
@@ -678,6 +688,8 @@ pub(crate) fn remove_account(
     #[cfg(target_os = "macos")]
     crate::macos_call_windows::close_account(app, id);
     if let Some(v) = app.get_webview(&label(id)) {
+        #[cfg(target_os = "macos")]
+        crate::macos_links::detach(&v);
         #[cfg(windows)]
         crate::windows_profiles::close_controller(&v)?;
         v.close()
@@ -717,6 +729,8 @@ pub async fn close_for_shutdown(app: &tauri::AppHandle) -> Result<Vec<()>> {
     let mut r = state.0.lock().await;
     for a in r.db.accounts()? {
         if let Some(view) = app.get_webview(&label(&a.id)) {
+            #[cfg(target_os = "macos")]
+            crate::macos_links::detach(&view);
             view.close()
                 .map_err(|_| "Could not close account browser.")?;
         }

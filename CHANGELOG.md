@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.15 - macOS default-browser links
+
+- Route clicked external HTTP(S) links in account views to the system default browser, using public native WebKit navigation metadata.
+- Handle immediate external redirects from provider-created blank windows and close those temporary windows after handoff.
+- Preserve Wry navigation-response, loading, download and process-termination callbacks; background frames remain subject to the account navigation policy. Windows behavior is unchanged.
+
+## 0.5.14 - official WhatsApp PDF renderer frames
+
+- Permit the official WhatsApp document viewer and thumbnail routes on the exact HTTPS host webtp.whatsapp.net in Mac WhatsApp account views. Other providers, hosts, ports and routes remain denied.
+- Support download blobs produced by that exact renderer origin for WhatsApp accounts, retaining native destination selection and transfer safeguards.
+- Add an unlinked, generated-document-only check against the actual official renderer, including an old-policy blocked control.
+
+## 0.5.13 - macOS embedded PDF previews
+
+- Allow same-account-origin blob document navigation in the Mac account view so embedded PDF frames can load. Foreign-origin, opaque, credential-bearing, file and data document URLs remain denied.
+- Keep the separate-window PDF download/preview fix from 0.5.12. Windows navigation policy is unchanged.
+
+## 0.5.12 - macOS PDF attachment previews
+
+- Fix blank service windows when a PDF response is marked as an attachment: save using the native download flow, then display the saved PDF in that same window.
+- Keep direct and same-origin blob PDF previews working. Only the exact completed PDF path is allowed as a local navigation; shell IPC, foreign navigation and app-lock restrictions remain enforced.
+- Save cancellation remains supported, and non-PDF attachments are saved without opening an external application.
+
 ## 0.5.11 - experimental macOS web calling support
 
 - Add camera usage/entitlement alongside microphone support; both retain native website and macOS consent.
