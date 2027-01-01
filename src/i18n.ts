@@ -5,6 +5,12 @@ export function resolveLanguage(language:string,system=navigator.language):Local
 export function setLanguage(language:string){locale.value=resolveLanguage(language);return locale.value;}
 // Both Chinese locales cover the production shell, accessibility labels and desktop settings.
 const translations:[string,string,string][]=[
+['Open','打开','開啟'],
+['Calls','通话','通話'],
+['Open Appterisk Calls for WhatsApp','打开 WhatsApp 通话窗口','開啟 WhatsApp 通話視窗'],
+['Enable your WhatsApp account below and turn on message notifications in WhatsApp Web. If WhatsApp sends no preview, an increase in unread chats can still trigger a generic alert.','请在下方启用 WhatsApp 账号提醒，并在 WhatsApp 网页版中开启消息通知。若没有消息预览，未读聊天数增加时仍可收到一般提醒。','請在下方啟用 WhatsApp 帳號提醒，並在 WhatsApp 網頁版中開啟訊息通知。若沒有訊息預覽，未讀聊天數增加時仍可收到一般提醒。'],
+['No WhatsApp account has alerts enabled.','尚未为任何 WhatsApp 账号启用提醒。','尚未為任何 WhatsApp 帳號啟用提醒。'],
+['Turn off Hide message previews to show the sender and message in desktop banners and notification history.','关闭“隐藏消息预览”后，桌面横幅和通知历史将显示发件人和消息内容。','關閉「隱藏訊息預覽」後，桌面橫幅和通知歷史將顯示寄件人和訊息內容。'],
 ['Allow macOS notifications in Settings → Notifications.','请在设置 → 通知中允许 macOS 通知。','請在設定 → 通知中允許 macOS 通知。'],
 ['macOS permission','macOS 权限','macOS 權限'],['Allow macOS notifications','允许 macOS 通知','允許 macOS 通知'],['Refresh permission','刷新权限状态','重新整理權限狀態'],['Send test notification','发送测试通知','傳送測試通知'],['Not requested','尚未请求','尚未要求'],['Denied','已拒绝','已拒絕'],['Allowed','已允许','已允許'],['Quiet delivery','静默送达','靜音傳送'],['Packaged app required','请使用已打包的应用','請使用已封裝的應用程式'],['Checking…','检查中…','檢查中…'],
 ['Banners are disabled in macOS notification settings.','macOS 通知设置中的横幅已关闭。','macOS 通知設定中的橫幅已關閉。'],

@@ -9,6 +9,22 @@ mod desktop_policy;
 #[cfg(all(debug_assertions, target_os = "windows"))]
 mod diagnostics;
 mod health;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod webkit_downloads;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod unread_alerts;
+#[cfg(target_os = "linux")]
+mod linux_downloads;
+#[cfg(target_os = "linux")]
+mod linux_calls;
+#[cfg(target_os = "linux")]
+mod linux_drop;
+#[cfg(target_os = "linux")]
+mod linux_notifications;
+#[cfg(target_os = "linux")]
+mod linux_profiles;
+#[cfg(target_os = "linux")]
+mod linux_paste;
 #[cfg(target_os = "macos")]
 mod macos_call_windows;
 #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -67,6 +83,10 @@ pub fn run() {
         .manage(probe::ProbeState::default())
         .manage(deep_links::LinkState::from_args())
         .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            linux_profiles::setup(&_app.get_window("main").ok_or("Missing main window")?)?;
+            #[cfg(target_os = "linux")]
+            _app.manage(linux_calls::Windows::default());
             health::startup(_app.handle());
             let mut root =
                 profile_paths::app_data_root(_app.handle()).map_err(std::io::Error::other)?;
@@ -87,6 +107,8 @@ pub fn run() {
             desktop::setup(_app.handle()).map_err(std::io::Error::other)?;
             #[cfg(target_os = "macos")]
             macos_notifications::setup(_app.handle());
+            #[cfg(target_os = "linux")]
+            linux_notifications::setup(_app.handle());
             updater::setup(_app.handle()).map_err(std::io::Error::other)?;
             #[cfg(target_os = "macos")]
             if std::env::args().any(|arg| arg == "--macos-compatibility-log") {
@@ -128,6 +150,8 @@ pub fn run() {
             accounts::account_switch,
             accounts::account_layout,
             accounts::account_reload,
+            #[cfg(target_os = "linux")]
+            accounts::account_calls,
             accounts::account_remove,
             accounts::settings_save,
             accounts::restart_mode,
@@ -145,6 +169,7 @@ pub fn run() {
             desktop::desktop_password,
             desktop::desktop_download_directory,
             desktop::desktop_download_cancel,
+            desktop::desktop_open_animation,
             desktop::desktop_permission,
             updater::update_snapshot,
             updater::update_preferences,

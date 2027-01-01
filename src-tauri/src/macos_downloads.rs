@@ -3,6 +3,7 @@
 use crate::{
     desktop::{self, DesktopState, Download},
     desktop_policy,
+    webkit_downloads::{Transfer, allowed_url, finalize, prepare, update},
 };
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
@@ -17,24 +18,6 @@ use tauri::{Manager, Webview, webview::DownloadEvent};
 struct Slot {
     transfer: Option<Transfer>,
     rejected: usize,
-}
-
-struct Transfer {
-    id: String,
-    staging: tempfile::TempDir,
-    directory: PathBuf,
-    name: String,
-}
-
-fn update(app: &tauri::AppHandle, id: &str, state: &str, path: Option<PathBuf>, bytes: u64) {
-    if let Ok(mut runtime) = app.state::<DesktopState>().0.lock()
-        && let Some(item) = runtime.downloads.get_mut(id)
-    {
-        item.state = state.into();
-        item.saved_path = path.map(|p| p.to_string_lossy().into_owned());
-        item.received = bytes;
-    }
-    desktop::emit(app);
 }
 
 fn destination(
@@ -72,69 +55,6 @@ fn destination(
         .and_then(|url| url.path())
         .map(|p| Some(PathBuf::from(p.to_string())))
         .ok_or("Invalid save path".into())
-}
-
-fn prepare(selected: &Path, id: String) -> Result<Transfer, String> {
-    let directory = selected
-        .parent()
-        .ok_or("Missing save directory")?
-        .canonicalize()
-        .map_err(|_| "Save directory unavailable")?;
-    if !directory.is_dir() {
-        return Err("Invalid save directory".into());
-    }
-    let name = desktop_policy::safe_filename(
-        &selected
-            .file_name()
-            .ok_or("Missing filename")?
-            .to_string_lossy(),
-    );
-    // WKDownload requires a destination which does not exist. Keep a private
-    // random staging directory on the destination filesystem for atomic commit.
-    let staging = tempfile::Builder::new()
-        .prefix(".appterisk-download-")
-        .tempdir_in(&directory)
-        .map_err(|_| "Cannot create download staging directory")?;
-    Ok(Transfer {
-        id,
-        staging,
-        directory,
-        name,
-    })
-}
-
-fn finalize(transfer: Transfer) -> Result<(PathBuf, u64), String> {
-    let path = transfer.staging.path().join("attachment.part");
-    let metadata = std::fs::symlink_metadata(&path).map_err(|_| "Downloaded file unavailable")?;
-    if !metadata.is_file() {
-        return Err("Invalid downloaded file".into());
-    }
-    let file = tempfile::TempPath::try_from_path(path).map_err(|_| "Invalid staging path")?;
-    let saved = desktop_policy::persist_download(file, &transfer.directory, &transfer.name)?;
-    Ok((saved, metadata.len()))
-}
-
-fn allowed_url(url: &tauri::Url, origin: &str) -> bool {
-    if !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    if url.scheme() == "https" {
-        return true;
-    }
-    if url.scheme() == "blob" {
-        return crate::macos_profiles::document_blob(url, origin)
-            || (origin == "https://web.whatsapp.com"
-                && crate::macos_profiles::document_blob(url, "https://webtp.whatsapp.net"));
-    }
-    #[cfg(debug_assertions)]
-    if crate::accounts::synthetic_mode()
-        && url.scheme() == "http"
-        && url.host_str() == Some("127.0.0.1")
-        && url.origin().ascii_serialization() == origin
-    {
-        return true;
-    }
-    false
 }
 
 pub fn handler(
@@ -292,68 +212,5 @@ pub fn handler_with_completion(
             }
             _ => false,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn staging_is_absent_until_webkit_writes_and_completion_preserves_existing_file() {
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("report.txt");
-        std::fs::write(&target, b"existing").unwrap();
-        let transfer = prepare(&target, "test".into()).unwrap();
-        let staging = transfer.staging.path().to_path_buf();
-        let part = staging.join("attachment.part");
-        assert!(!part.exists());
-        std::fs::write(part, b"attachment").unwrap();
-        let (saved, bytes) = finalize(transfer).unwrap();
-        assert_eq!(bytes, 10);
-        assert_eq!(
-            saved,
-            root.path().canonicalize().unwrap().join("report (1).txt")
-        );
-        assert_eq!(std::fs::read(target).unwrap(), b"existing");
-        assert_eq!(std::fs::read(saved).unwrap(), b"attachment");
-        assert!(!staging.exists());
-    }
-    #[test]
-    fn only_remote_downloads_and_same_origin_blobs_are_accepted() {
-        let origin = "https://web.whatsapp.com";
-        for value in [
-            "https://cdn.example.test/file",
-            "blob:https://web.whatsapp.com/123",
-            "blob:https://webtp.whatsapp.net/123",
-        ] {
-            assert!(allowed_url(&value.parse().unwrap(), origin));
-        }
-        assert!(!allowed_url(
-            &"blob:https://webtp.whatsapp.net/123".parse().unwrap(),
-            "https://discord.com"
-        ));
-        for value in [
-            "file:///etc/passwd",
-            "http://example.test/file",
-            "data:text/plain,secret",
-            "blob:https://evil.example/123",
-            "blob:https://other.whatsapp.net/123",
-            "blob:https://webtp.whatsapp.net:8443/123",
-            "blob:https://user:pass@webtp.whatsapp.net/123",
-            "https://user:password@example.test/file",
-        ] {
-            assert!(!allowed_url(&value.parse().unwrap(), origin));
-        }
-    }
-    #[test]
-    fn failed_transfer_removes_partial_file_and_never_creates_final_file() {
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("report.txt");
-        let transfer = prepare(&target, "test".into()).unwrap();
-        let staging = transfer.staging.path().to_path_buf();
-        std::fs::write(staging.join("attachment.part"), b"partial").unwrap();
-        drop(transfer);
-        assert!(!staging.exists());
-        assert!(!target.exists());
     }
 }

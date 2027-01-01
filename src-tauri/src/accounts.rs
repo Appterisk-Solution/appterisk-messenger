@@ -187,6 +187,7 @@ pub struct Snapshot {
     synthetic: bool,
     store_distribution: bool,
     macos: bool,
+    linux: bool,
     platforms: &'static [crate::platforms::Platform],
 }
 fn snapshot(app: &tauri::AppHandle, r: &Runtime) -> Result<Snapshot> {
@@ -211,6 +212,7 @@ fn snapshot(app: &tauri::AppHandle, r: &Runtime) -> Result<Snapshot> {
         runtime_version: runtime_version(),
         synthetic: synthetic_mode(),
         store_distribution: cfg!(feature = "store-distribution"),
+        linux: cfg!(target_os = "linux"),
         macos: cfg!(target_os = "macos"),
         platforms: crate::platforms::REGISTRY,
     })
@@ -335,7 +337,9 @@ pub(crate) fn layout(app: &tauri::AppHandle, r: &Runtime, bounds: Option<Bounds>
         && let Some(v) = app.get_webview(&label(id))
     {
         if let Some(bounds) = bounds {
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
+            crate::linux_profiles::set_bounds(&v, bounds)?;
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             v.set_bounds(bounds.rect())
                 .map_err(|_| "Could not resize browser.")?;
             #[cfg(target_os = "macos")]
@@ -366,11 +370,11 @@ pub async fn initialize(
     bounds
         .validate()
         .map_err(|_| "Invalid browser content bounds.")?;
-    if health::overrides_present() {
+    if cfg!(windows) && health::overrides_present() {
         return Err("Remove WebView2 environment overrides before opening accounts. Profiles are unchanged.".into());
     }
-    if !cfg!(any(windows, target_os = "macos")) {
-        return Err("Account views are currently supported on Windows and macOS 14+.".into());
+    if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
+        return Err("Account views are currently supported on Windows, Linux and macOS 14+.".into());
     }
     crate::desktop::sync(app, r)?;
     let account = r.db.account(id)?;
@@ -385,7 +389,13 @@ pub async fn initialize(
             return Err("This profile is still closing. Retry shortly.".into());
         }
         let path = profile_path(&r.root, &account)?;
-        std::fs::create_dir_all(&path)
+        let mut directory = std::fs::DirBuilder::new();
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            directory.mode(0o700);
+        }
+        directory.recursive(true).create(&path)
             .map_err(|_| "Cannot create persistent account directory.")?;
         let canonical = path
             .canonicalize()
@@ -443,11 +453,18 @@ pub async fn initialize(
         };
         #[cfg(target_os = "macos")]
         let compatibility_logging = std::env::args().any(|arg| arg == "--macos-compatibility-log");
-        let builder=WebviewBuilder::new(&name,WebviewUrl::External(entry_url.parse().map_err(|_|"Invalid provider URL.")?))
+        // Attach the Linux WebKit handlers and verify the account store
+        // before allowing any provider document to load.
+        let initial_url = if cfg!(target_os = "linux") { "about:blank" } else { entry_url };
+        let builder=WebviewBuilder::new(&name,WebviewUrl::External(initial_url.parse().map_err(|_|"Invalid provider URL.")?))
             .incognito(false).devtools(false).disable_drag_drop_handler()
             .on_navigation(move |url| {
-                #[cfg(target_os = "macos")]
-                if crate::macos_profiles::document_blob(url,platform.origin) || crate::macos_profiles::document_frame(url,platform.origin){return true;}
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                if crate::webkit_downloads::document_blob(url, platform.origin)
+                    || crate::webkit_downloads::document_frame(url, platform.origin)
+                {
+                    return true;
+                }
                 if platform.navigation(url){true}else{crate::deep_links::incoming(&link_app,url.as_str());false}
             })
             .on_new_window(move|url,features|{
@@ -461,6 +478,8 @@ pub async fn initialize(
             .on_page_load(move|view,payload|{if platform.navigation(payload.url()){
                 #[cfg(target_os = "macos")]
                 if matches!(payload.event(),tauri::webview::PageLoadEvent::Started) { crate::macos_notifications::reset(&event_app,&event_id); }
+                #[cfg(target_os = "linux")]
+                if matches!(payload.event(),tauri::webview::PageLoadEvent::Started) { crate::linux_notifications::reset(&event_app,&event_id); }
                 let _=event_app.emit_to("main","account-load",json!({"id":event_id,"loaded":matches!(payload.event(),tauri::webview::PageLoadEvent::Finished)}));
                 #[cfg(target_os = "macos")]
                 if compatibility_logging && matches!(payload.event(),tauri::webview::PageLoadEvent::Finished){crate::macos_profiles::observe_capabilities(&view,&event_id);}
@@ -491,6 +510,17 @@ pub async fn initialize(
                 id.to_owned(),
                 platform.origin.to_owned(),
             ));
+        #[cfg(target_os = "linux")]
+        let builder = builder
+            .on_permission_request(|_, kind| {
+                use tauri::webview::{PermissionKind, PermissionResponse};
+                match kind {
+                    // Let the account's GTK handler verify the current provider origin.
+                    PermissionKind::Notifications => PermissionResponse::Default,
+                    _ => PermissionResponse::Deny,
+                }
+            })
+            .on_download(crate::linux_downloads::handler(id.to_owned(), platform.origin));
         let window = app.get_window("main").ok_or("Main window unavailable.")?;
         // Create offscreen so a new native child can never cover an open shell dialog.
         let view = window
@@ -502,6 +532,16 @@ pub async fn initialize(
             .map_err(|_| "Could not initialize the native account browser. Restart and retry.")?;
         view.hide()
             .map_err(|_| "Could not hide initializing browser.")?;
+        #[cfg(target_os = "linux")]
+        if let Err(error) = crate::linux_profiles::attach(&view, browser_path.clone(), id.to_owned()).await {
+            let _ = view.close();
+            return Err(error);
+        }
+        #[cfg(target_os = "linux")]
+        if view.navigate(entry_url.parse().map_err(|_| "Invalid provider URL.")?).is_err() {
+            let _ = view.close();
+            return Err("Could not navigate to the account website.".into());
+        }
         #[cfg(target_os = "macos")]
         if let Err(error) = crate::macos_profiles::verify(&view, id).await {
             let _ = view.close();
@@ -643,6 +683,24 @@ pub async fn account_layout(
     production(&app)?;
     block(&app, &mut r, bounds, blocked)
 }
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn account_calls(
+    app: tauri::AppHandle,
+    caller: Webview,
+    state: tauri::State<'_, AccountState>,
+    id: String,
+) -> Result<()> {
+    authorize(&caller)?;
+    let r = state.0.lock().await;
+    production(&app)?;
+    if !r.selection.visible(&id) || crate::desktop::blocked(&app) {
+        return Err("Open the WhatsApp account before starting calls.".into());
+    }
+    let account = r.db.account(&id)?;
+    crate::linux_calls::open(&app, &r.root, &account).await
+}
+
 #[tauri::command]
 pub async fn account_reload(
     app: tauri::AppHandle,
@@ -687,6 +745,13 @@ pub(crate) fn remove_account(
     r.db.account(id)?;
     #[cfg(target_os = "macos")]
     crate::macos_call_windows::close_account(app, id);
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux_calls::close(app, Some(id));
+        crate::linux_notifications::reset(app, id);
+        let account = id.to_owned();
+        let _ = app.run_on_main_thread(move || crate::linux_downloads::cancel_for(Some(&account)));
+    }
     if let Some(v) = app.get_webview(&label(id)) {
         #[cfg(target_os = "macos")]
         crate::macos_links::detach(&v);
@@ -725,6 +790,12 @@ pub async fn close_for_shutdown(
 pub async fn close_for_shutdown(app: &tauri::AppHandle) -> Result<Vec<()>> {
     #[cfg(target_os = "macos")]
     crate::macos_call_windows::close_all(app);
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux_calls::close(app, None);
+        crate::linux_notifications::prune(app);
+        let _ = app.run_on_main_thread(|| crate::linux_downloads::cancel_for(None));
+    }
     let state = app.state::<AccountState>();
     let mut r = state.0.lock().await;
     for a in r.db.accounts()? {

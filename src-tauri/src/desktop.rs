@@ -107,7 +107,8 @@ pub fn setup(app: &tauri::AppHandle) -> Result<()> {
         crate::tray::setup(app)?;
         #[cfg(windows)]
         crate::windows_desktop::register(app)?;
-        #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+        // Linux packages advertise schemes in the desktop entry. Respect user defaults.
+        #[cfg(all(debug_assertions, windows))]
         {
             use tauri_plugin_deep_link::DeepLinkExt;
             if let Err(e) = app.deep_link().register_all() {
@@ -211,6 +212,8 @@ pub fn sync(app: &tauri::AppHandle, r: &Runtime) -> Result<()> {
         drop(d);
         #[cfg(target_os = "macos")]
         crate::macos_notifications::prune(app);
+        #[cfg(target_os = "linux")]
+        crate::linux_notifications::prune(app);
         crate::tray::refresh(app);
         emit(app);
     }
@@ -235,6 +238,10 @@ pub fn title(app: &tauri::AppHandle, id: &str, title: &str) {
         }
         #[cfg(target_os = "macos")]
         crate::macos_notifications::observed(app, id, unread);
+        #[cfg(target_os = "linux")]
+        if let Some(count) = unread.count {
+            crate::linux_notifications::observed(app, id, count);
+        }
         emit(app);
         crate::tray::refresh(app);
     }
@@ -345,6 +352,12 @@ pub async fn lock_now(app: &tauri::AppHandle) -> Result<()> {
     crate::macos_media::stop_all(app);
     #[cfg(target_os = "macos")]
     crate::macos_call_windows::close_all(app);
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux_calls::close(app, None);
+        crate::linux_notifications::prune(app);
+        let _ = app.run_on_main_thread(|| crate::linux_downloads::cancel_for(None));
+    }
     // Hide every native child, including an optional diagnostic panel.
     for (label, view) in app.webviews() {
         if label != "main" {
@@ -394,6 +407,12 @@ pub async fn save_config(app: &tauri::AppHandle, config: DesktopConfig) -> Resul
     {
         let s = app.state::<DesktopState>();
         s.0.lock().map_err(|_| "Desktop state unavailable")?.config = config.clone();
+    }
+    #[cfg(target_os = "linux")]
+    crate::linux_notifications::prune(app);
+    #[cfg(target_os = "linux")]
+    if old.hide_previews != config.hide_previews {
+        crate::linux_notifications::clear(app);
     }
     if old.hide_previews != config.hide_previews || !config.notifications || config.dnd {
         #[cfg(target_os = "macos")]
@@ -528,6 +547,35 @@ pub async fn desktop_download_directory(
     .map_err(str::to_string)
 }
 #[tauri::command]
+pub async fn desktop_open_animation(
+    app: tauri::AppHandle,
+    caller: Webview,
+    id: String,
+) -> Result<()> {
+    authorized(&caller)?;
+    ensure_unlocked(&app)?;
+    #[cfg(target_os = "linux")]
+    {
+        let state = app.state::<DesktopState>();
+        let path = state
+            .0
+            .lock()
+            .map_err(|_| "Downloads unavailable")?
+            .downloads
+            .get(&id)
+            .filter(|d| d.state == "completed")
+            .and_then(|d| d.saved_path.clone())
+            .ok_or("Download unavailable")?;
+        crate::linux_downloads::open_animation(std::path::Path::new(&path))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Err("Opening saved animations is only available on Linux.".into())
+    }
+}
+
+#[tauri::command]
 pub async fn desktop_download_cancel(
     app: tauri::AppHandle,
     caller: Webview,
@@ -535,6 +583,9 @@ pub async fn desktop_download_cancel(
 ) -> Result<()> {
     authorized(&caller)?;
     ensure_unlocked(&app)?;
+    #[cfg(target_os = "linux")]
+    app.run_on_main_thread(move || crate::linux_downloads::cancel(&id))
+        .map_err(|_| "Cannot cancel download")?;
     #[cfg(windows)]
     crate::windows_downloads::cancel(&app, &id);
     #[cfg(target_os = "macos")]

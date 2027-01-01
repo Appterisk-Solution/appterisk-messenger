@@ -26,6 +26,7 @@ function status(value:string){return t(({idle:'Ready to check',checking:'Checkin
   <section><p class="eyebrow">{{t('APPLICATION UPDATES')}}</p><h3>{{t('Updates')}}</h3>
     <p v-if="data?.store_managed" class="section-description">{{t("Updates are managed by Microsoft Store. Open the Store Library to check for updates.")}}</p>
     <p v-if="data?.store_managed">{{t('Current version')}}: {{accounts.data?.version}}</p>
+    <p v-else-if="accounts.data?.linux" class="field-help">Version {{ accounts.data.version }}. Install a newer Linux package manually to update.</p>
     <p v-else-if="accounts.data?.macos" class="field-help">Automatic updates are unavailable on macOS. Install a new application bundle manually.</p>
     <template v-else>
     <p class="section-description">{{t('Updates preserve your accounts and require confirmation before installation.')}}</p>

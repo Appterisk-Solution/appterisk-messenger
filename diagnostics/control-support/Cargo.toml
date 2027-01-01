@@ -3,7 +3,7 @@ name = "appterisk-control-support"
 version = "0.1.2"
 edition = "2024"
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
 serde_json = "1"
 dunce = "1"
 webview2-com = "=0.39.1"

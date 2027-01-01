@@ -6,7 +6,7 @@ edition = "2024"
 [build-dependencies]
 tauri-build = "2"
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
 appterisk-control-support = { path = "../control-support" }
 tauri = "=2.12.7"
 serde_json = "1"

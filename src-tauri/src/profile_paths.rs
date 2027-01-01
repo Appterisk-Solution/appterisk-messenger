@@ -55,6 +55,11 @@ pub fn browser_directory(canonical: &Path) -> Result<PathBuf, &'static str> {
     if !canonical.is_absolute() {
         return Err("Browser profile path must be absolute");
     }
+    // Wry converts paths to UTF-8 for WebKitGTK. Refuse lossy profile aliases.
+    #[cfg(target_os = "linux")]
+    if canonical.to_str().is_none() {
+        return Err("WebKit requires a UTF-8 profile directory");
+    }
     let normal = dunce::simplified(canonical);
     #[cfg(windows)]
     if normal

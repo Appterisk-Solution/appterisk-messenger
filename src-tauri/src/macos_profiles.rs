@@ -49,27 +49,7 @@ pub fn set_bounds(
 
 /// Wry applies the navigation handler to subframes too. In-page document
 /// viewers use object URLs; retain the account origin boundary for those loads.
-pub fn document_blob(url: &tauri::Url, origin: &str) -> bool {
-    url.scheme() == "blob"
-        && tauri::Url::parse(url.path()).is_ok_and(|inner| {
-            matches!(inner.scheme(), "http" | "https")
-                && inner.username().is_empty()
-                && inner.password().is_none()
-                && inner.origin().ascii_serialization() == origin
-        })
-}
-
-/// Official WhatsApp document renderer, independently hosted by the provider.
-/// No third-party navigation, popup, IPC or permission grants are implied.
-pub fn document_frame(url: &tauri::Url, account_origin: &str) -> bool {
-    account_origin == "https://web.whatsapp.com"
-        && url.scheme() == "https"
-        && url.host_str() == Some("webtp.whatsapp.net")
-        && url.port_or_known_default() == Some(443)
-        && url.username().is_empty()
-        && url.password().is_none()
-        && matches!(url.path(), "/pdf-viewer/" | "/pdf-thumbnail/")
-}
+pub use crate::webkit_downloads::{document_blob, document_frame};
 
 pub fn identifier(id: &str) -> Result<[u8; 16], String> {
     let uuid = uuid::Uuid::parse_str(id).map_err(|_| "Invalid account UUID.")?;
@@ -303,35 +283,6 @@ pub async fn geometry(view: &Webview) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn official_document_frames_have_an_exact_provider_host_and_route() {
-        let origin = "https://web.whatsapp.com";
-        for route in ["pdf-viewer", "pdf-thumbnail"] {
-            assert!(document_frame(
-                &format!("https://webtp.whatsapp.net/{route}/?locale=en_US")
-                    .parse()
-                    .unwrap(),
-                origin
-            ));
-        }
-        for value in [
-            "http://webtp.whatsapp.net/pdf-viewer/",
-            "https://webtp.whatsapp.net:8443/pdf-viewer/",
-            "https://webtp.whatsapp.net.evil.test/pdf-viewer/",
-            "https://other.whatsapp.net/pdf-viewer/",
-            "https://user:pass@webtp.whatsapp.net/pdf-viewer/",
-            "https://webtp.whatsapp.net/pdf-sharer/",
-            "https://webtp.whatsapp.net/",
-            "file:///pdf-viewer/",
-            "data:text/html,fixture",
-        ] {
-            assert!(!document_frame(&value.parse().unwrap(), origin), "{value}");
-        }
-        assert!(!document_frame(
-            &"https://webtp.whatsapp.net/pdf-viewer/".parse().unwrap(),
-            "https://discord.com"
-        ));
-    }
     #[test]
     fn document_blobs_remain_bound_to_the_account_origin() {
         let origin = "https://web.whatsapp.com";

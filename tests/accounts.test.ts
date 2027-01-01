@@ -28,3 +28,39 @@ it('queues an incoming chat link, hides provider views and requires account sele
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   wrapper.unmount();
 });
+
+it('shows WebKitGTK and manual updates on Linux and hides unsupported controls',async()=>{
+  invoke.mockImplementation(async name=>name==='account_snapshot'?{...snapshot(),linux:true}:undefined);
+  const wrapper=mount(App,{global:{plugins:[createPinia()]}});
+  await flushPromises();
+  await wrapper.get('[aria-label="Settings"]').trigger('click');
+  await flushPromises();
+  const dialog=wrapper.get('[role="dialog"]');
+  expect(dialog.text()).not.toMatch(/Windows|WebView2/);
+  const tabs=dialog.findAll('.settings-nav button');
+  expect(tabs.map(tab=>tab.text())).toEqual(['General','Notifications','System Tray','Downloads','Privacy and Security','Accounts','Updates','About']);
+  await tabs.find(tab=>tab.text()==='About')!.trigger('click');
+  expect(dialog.text()).toContain('WebKitGTK');
+  await tabs.find(tab=>tab.text()==='Updates')!.trigger('click');
+  await flushPromises();
+  expect(dialog.text()).toContain('Install a newer Linux package manually');
+  expect(dialog.find('#update-channel').exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it('opens the internal calls window for the selected Linux WhatsApp account only',async()=>{
+  const data={...snapshot(),linux:true};
+  data.accounts[2].platform='telegram';
+  invoke.mockImplementation(async name=>name==='account_snapshot'?data:undefined);
+  const wrapper=mount(App,{global:{plugins:[createPinia()]}});
+  await flushPromises();
+  await wrapper.findAll('.account-item')[0].trigger('click');
+  await flushPromises();
+  await wrapper.get('.call-button').trigger('click');
+  await flushPromises();
+  expect(invoke).toHaveBeenCalledWith('account_calls',{id:'a'});
+  await wrapper.findAll('.account-item')[2].trigger('click');
+  await flushPromises();
+  expect(wrapper.find('.call-button').exists()).toBe(false);
+  wrapper.unmount();
+});

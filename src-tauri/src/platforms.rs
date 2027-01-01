@@ -20,9 +20,17 @@ pub const REGISTRY: &[Platform] = &[
         entry_url: "https://web.whatsapp.com/",
         origin: "https://web.whatsapp.com",
         symbol: "WA",
-        status: "verified",
+        status: if cfg!(target_os = "linux") {
+            "experimental"
+        } else {
+            "verified"
+        },
         available: true,
-        limitations: "Three-account authentication across the v0.4.0 upgrade and restarts is user-confirmed. Title counts may represent conversations.",
+        limitations: if cfg!(target_os = "linux") {
+            "Sign-in and session persistence need verification on Linux."
+        } else {
+            "Three-account authentication across the v0.4.0 upgrade and restarts is user-confirmed. Title counts may represent conversations."
+        },
     },
     Platform {
         id: "telegram",
@@ -32,7 +40,11 @@ pub const REGISTRY: &[Platform] = &[
         symbol: "TG",
         status: "experimental",
         available: true,
-        limitations: "Authentication across three restarts is user-confirmed. Multiple Telegram identities, media and notifications still need independent acceptance. Native notification activity only.",
+        limitations: if cfg!(target_os = "linux") {
+            "Sign-in and session persistence need verification on Linux."
+        } else {
+            "Authentication across three restarts is user-confirmed. Multiple Telegram identities, media and notifications still need independent acceptance. Native notification activity only."
+        },
     },
     Platform {
         id: "discord",
@@ -42,7 +54,11 @@ pub const REGISTRY: &[Platform] = &[
         symbol: "DC",
         status: "experimental",
         available: true,
-        limitations: "Normal email/password or mobile QR login only. Embedded authentication, restart persistence, messages, media, voice and notifications need independent user acceptance. No numeric unread claims.",
+        limitations: if cfg!(target_os = "linux") {
+            "Sign-in and session persistence need verification on Linux."
+        } else {
+            "Normal email/password or mobile QR login only. Embedded authentication, restart persistence, messages, media, voice and notifications need independent user acceptance. No numeric unread claims."
+        },
     },
     Platform {
         id: "messenger",

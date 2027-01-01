@@ -1,4 +1,42 @@
-# Appterisk Messenger 0.5.0 - experimental updater
+# Appterisk Messenger
+
+## Linux desktop (experimental)
+
+The Linux build uses GTK 3 and WebKitGTK 4.1. Each account has its own persistent browser directory under `$XDG_DATA_HOME/com.appterisk.messenger` (normally `~/.local/share/com.appterisk.messenger`). Removing an account retains its browser data. Sign out on the service before removing an account if you want to end that session.
+
+### Build on Ubuntu
+
+Use recent Node.js (tested with 26) and stable Rust with Cargo. Install the native development packages, then run these commands from the repository root.
+
+```sh
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev xdg-utils gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav python3-pyside6.qtwebenginewidgets qt6-wayland
+npm ci
+npm run tauri build
+```
+
+Run the binary directly with `./src-tauri/target/release/appterisk-messenger` or install the generated package with `sudo apt install ./src-tauri/target/release/bundle/deb/*.deb`. For development use `npm run tauri dev`. Build on the oldest Linux distribution you plan to support because newer builds may depend on a newer glibc.
+
+### WhatsApp calls on Linux
+
+Select a WhatsApp account and click **Calls** in the top bar. Link **Appterisk Calls** once from **WhatsApp → Linked devices** on your phone. Use the same WhatsApp identity as the selected account. The call window uses a separate Qt WebEngine profile because the Ubuntu WebKitGTK build tested here lacks WebRTC peer connections. The original chat and its sign-in stay intact.
+
+Keep Appterisk Calls open before a call arrives. Answer there, even if the chat window also rings. A call already ringing in another window cannot be transferred. Allow microphone access for voice and camera access for video. Closing Calls, locking Appterisk or quitting ends active calls. Switching accounts keeps existing call windows open. The call window requires PySide6 Qt WebEngine 6.8 or newer and the Qt Wayland plugin on Wayland. [WhatsApp Web calling](https://faq.whatsapp.com/2092488194268012/?cms_platform=web) depends on rollout to the linked account. Check real incoming calls after linking.
+
+### Linux verification and limits
+
+- On Ubuntu 26.04 x86-64 under X11, the WhatsApp, Telegram and Discord sign-in screens loaded in separate accounts. Real sign-in, session retention after login, messaging, media and Wayland still need testing.
+- Drag one local PDF (up to 32 MiB) from Files into the open chat. Review the attachment before sending. For multiple files or larger PDFs, use the attachment picker. On WhatsApp, a drop can briefly open the **+** menu to select **Document**. This path was confirmed in a linked WhatsApp chat on Ubuntu 26.04 with Wayland. Appterisk leaves the final Send action to you. The WhatsApp account permits its official PDF thumbnail and viewer pages on `webtp.whatsapp.net`.
+- Copy a screenshot or copy an image from an editor, click the chat composer, and press **Ctrl+V** or **Shift+Insert**. The native right-click menu also offers **Paste image** when available. Linux supports PNG, JPEG, WebP and GIF clipboard images up to 32 MiB. For a file copied from a file manager, use the service’s attachment picker.
+- The Ubuntu package includes GStreamer dependencies for H.264 animations, the WebVTT subtitle encoder and the video sink WebKit uses. If you run the binary directly, check the latter two with `gst-inspect-1.0 webvttenc` and `gst-inspect-1.0 fakevideosink`. Clicking a link that opens an in-memory attachment in a new tab starts a download. Use **Settings → Downloads → Recent downloads → Open** to launch a completed GIF or MP4 in your default viewer.
+- In **Settings → Downloads**, choose a folder or keep the default save prompt. Transfers use a private staging directory. Existing filenames receive a numbered suffix. Cancel transfers from the download list. Locking the app cancels active transfers.
+- For WhatsApp activity alerts, enable individual accounts in **Settings → Notifications**. Turn on message notifications in WhatsApp Web. Disable **Hide message previews** to show the sender and text supplied by WhatsApp in desktop notifications. When no provider notification arrives, increases in unread chats can trigger a generic alert after a 30-second warmup. They require a desktop notification service. Sound and click actions depend on the desktop. Telegram and Discord alerts are unavailable.
+- Local test fixtures verified saving, cancellation, duplicate filenames and notification routing. Check real attachments and alerts after linking an account.
+- In the chat view, only enabled WhatsApp accounts can receive browser notification permission. The separate Calls window prompts for microphone and camera access. Launch at login, automatic inactivity locking and the Windows diagnostics panel are unavailable. The manual application lock remains available. Install updates manually.
+- Tauri’s tray library can print a deprecation warning for `libayatana-appindicator` at startup. The warning also appears on clean runs.
+- Tray visibility depends on the desktop's AppIndicator support. Confirm you can see the tray menu before enabling close to tray. The package advertises messaging links without changing your default handlers.
+- Run `npm test` and `cargo test --locked --manifest-path src-tauri/Cargo.toml`. To check the desktop manually, add two test accounts, switch between them, resize the window, open and close Settings, then quit and reopen. Check that each account keeps its own session and that the selected account returns without covering the sidebar or dialogs.
+
+## Windows updater (0.5.0)
 
 The Rust-side updater and **Settings > Updates** are implemented. See [release verification](RELEASE_VERIFICATION_0.5.0.md), [GitHub feeds](UPDATE_SERVER.md), [release guide](RELEASE_GUIDE.md) and [signing/recovery](CODE_SIGNING.md). Tauri signatures and Windows publisher signing are separate; Authenticode is currently unavailable. The isolated two-version installed-updater test passed; real-account post-upgrade acceptance remains pending. Stable publication is gated; Beta is for explicitly opted-in testing. Existing messaging implementations remain limited to WhatsApp, experimental Telegram and experimental Discord.
 

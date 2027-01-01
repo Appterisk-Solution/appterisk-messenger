@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-calls"
+description = "Enables the account_calls command without any pre-configured scope."
+commands.allow = ["account_calls"]
+
+[[permission]]
+identifier = "deny-account-calls"
+description = "Denies the account_calls command without any pre-configured scope."
+commands.deny = ["account_calls"]

@@ -104,3 +104,50 @@ describe('shell localization',()=>{
   it('resolves English, Simplified and Traditional Chinese including system variants',()=>{expect(resolveLanguage('system','zh-Hant-HK')).toBe('zh-TW');expect(resolveLanguage('system','zh-SG')).toBe('zh-CN');expect(resolveLanguage('en','zh-CN')).toBe('en');for(const value of Object.values(messages)){expect(value['zh-CN']).toBeTruthy();expect(value['zh-TW']).toBeTruthy();}setLanguage('zh-CN');expect(t('Settings')).toBe('设置');setLanguage('zh-TW');expect(t('Settings')).toBe('設定');});
   it('renders the complete production settings in Traditional Chinese',async()=>{accounts.settings.language='zh-TW';const wrapper=mount(App,{global:{plugins:[createPinia()]}});await flushPromises();await wrapper.get('[aria-label="設定"]').trigger('click');await flushPromises();expect(wrapper.get('[role="dialog"]').text()).toContain('隱私與安全');expect(wrapper.get('[role="dialog"]').text()).toContain('外觀');const button=wrapper.findAll('.settings-nav button').find(b=>b.text()==='通知')!;await button.trigger('click');expect(wrapper.get('[role="dialog"]').text()).toContain('隱藏訊息預覽');wrapper.unmount();});
 });
+
+describe('Linux desktop settings',()=>{
+  it('offers private unread alerts only for WhatsApp and flags a missing notification service',async()=>{
+    accounts.linux=true;
+    accounts.accounts[1]!.platform='telegram';
+    accounts.accounts[2]!.platform='discord';
+    desktop.native_notifications=false;
+    await useAccounts().refresh();
+    await useDesktop().refresh();
+    const wrapper=mount(DesktopPreferences,{props:{tab:'notifications'}});
+    expect(wrapper.text()).toContain('No desktop notification service detected');
+    expect(wrapper.text()).toContain('Account 1');
+    expect(wrapper.text()).not.toMatch(/Account 2|Account 3|Windows/);
+    expect(wrapper.text()).toContain('No WhatsApp account has alerts enabled');
+    const toggle=wrapper.findAll('.setting-toggle').find(item=>item.text()==='Hide message previews')!;
+    expect(toggle.get('input').element.checked).toBe(true);
+    await toggle.get('input').setValue(false);
+    await flushPromises();
+    expect(invoke).toHaveBeenCalledWith('desktop_save',{config:expect.objectContaining({hide_previews:false})});
+    wrapper.unmount();
+  });
+
+  it('opens a completed Linux GIF using only its download ID',async()=>{
+    accounts.linux=true;
+    desktop.downloads=[{id:'gif',account_id:'a',name:'clip.GIF',received:48,total:48,state:'completed',saved_path:'/tmp/clip.GIF'}];
+    await useAccounts().refresh();
+    await useDesktop().refresh();
+    const wrapper=mount(DesktopPreferences,{props:{tab:'downloads'}});
+    await wrapper.get('.download-item button').trigger('click');
+    await flushPromises();
+    expect(invoke).toHaveBeenCalledWith('desktop_open_animation',{id:'gif'});
+    wrapper.unmount();
+  });
+  it('shows transfer progress and cancels only the selected Linux download',async()=>{
+    accounts.linux=true;
+    desktop.downloads=[{id:'file',account_id:'a',name:'report.pdf',received:12,total:48,state:'downloading',saved_path:null}];
+    await useAccounts().refresh();
+    await useDesktop().refresh();
+    const wrapper=mount(DesktopPreferences,{props:{tab:'downloads'}});
+    expect(wrapper.text()).not.toContain('Windows');
+    expect(wrapper.get('progress').attributes('value')).toBe('12');
+    await wrapper.get('.download-item button').trigger('click');
+    await flushPromises();
+    expect(invoke).toHaveBeenCalledWith('desktop_download_cancel',{id:'file'});
+    wrapper.unmount();
+  });
+});

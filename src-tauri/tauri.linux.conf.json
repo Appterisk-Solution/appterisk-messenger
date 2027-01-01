@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb"],
+    "category": "SocialNetworking",
+    "publisher": "Appterisk",
+    "shortDescription": "Manage separate messaging accounts in one window",
+    "createUpdaterArtifacts": false,
+    "linux": {
+      "deb": {
+        "desktopTemplate": "appterisk.desktop.hbs",
+        "depends": ["xdg-utils", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav", "python3-pyside6.qtwebenginewidgets (>= 6.8)", "qt6-wayland"]
+      }
+    }
+  }
+}
